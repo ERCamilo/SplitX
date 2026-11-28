@@ -617,7 +617,12 @@
                     <div class="ss-paper ss-cardedit${state.formulas ? ' formulas' : ''}${state.store.colors ? '' : ' mono-ink'}" id="ssCardEdit" style="width:${state.formulas ? Math.max(lay.cardWidth * k, Math.min(avail, 760)) : lay.cardWidth * k}px;min-height:${state.formulas ? 0 : lay.cardHeight * k}px;padding:${2.5 * k}px ${3 * k}px;font-size:${cardFontPt(t) * PT_MM * k}px">
                       ${rulerHTML(t.columns, k)}
                       ${rows}<div class="ss-insert" data-insert="${t.rows.length}" style="height:${0.6 * k}px"></div>
-                      ${state.formulas ? '' : `<div class="ss-limit" style="top:${lay.cardHeight * k}px"><span>límite de la tarjeta</span></div>`}
+                      ${state.formulas ? '' : `
+                        <div class="ss-limit" style="top:${lay.cardHeight * k}px"><span>límite de la tarjeta</span></div>
+                        <span class="ss-card-rz ss-card-rz-e" data-resize="card-w" title="Arrastra para cambiar el ancho (${Math.round(lay.cardWidth)} mm)" aria-label="Cambiar ancho de tarjeta"></span>
+                        <span class="ss-card-rz ss-card-rz-s" data-resize="card-h" style="top:${lay.cardHeight * k - 5}px" title="Arrastra para cambiar el alto (${Math.round(lay.cardHeight)} mm)" aria-label="Cambiar alto de tarjeta"></span>
+                        <span class="ss-card-rz ss-card-rz-se" data-resize="card" style="top:${lay.cardHeight * k - 7}px" title="Arrastra para cambiar ancho y alto (${Math.round(lay.cardWidth)} × ${Math.round(lay.cardHeight)} mm)" aria-label="Cambiar tamaño de tarjeta"></span>
+                      `}
                     </div>
                     <div class="ss-dropzone" data-insert="end">
                       <span>Suelta aquí un campo para agregar su fila “Concepto | Monto”</span>
@@ -634,7 +639,7 @@
                 requestAnimationFrame(() => {
                     const card = $('#ssCardEdit'); const warn = $('#ssCanvasWarn');
                     const overflow = !!card && !cardFits(res, cardFontPt(t));
-                    if (card && warn) warn.innerHTML = overflow ? '<p class="ss-warn">El contenido pasa del límite de la tarjeta. <button class="ss-btn sm" type="button" data-act="font-fit">Ajustar al tamaño</button> o agranda la tarjeta en la barra “Hoja”.</p>' : '';
+                    if (card && warn) warn.innerHTML = overflow ? '<p class="ss-warn">El contenido pasa del límite de la tarjeta. <button class="ss-btn sm" type="button" data-act="font-fit">Ajustar al tamaño</button> o estira los bordes/esquina de la tarjeta.</p>' : '';
                 });
             } else {
                 const t = tpl();
@@ -1401,7 +1406,7 @@
                 e.preventDefault();
                 const [kind, idx] = h.dataset.resize.split(':');
                 const t = tpl();
-                const host = kind === 'tcol' ? h.closest('table') : kind === 'ccol' ? h.closest('.ss-rzhost') : h.closest('.ss-card');
+                const host = kind === 'tcol' ? h.closest('table') : kind === 'ccol' ? h.closest('.ss-rzhost') : (h.closest('.ss-card') || h.closest('#ssCardEdit'));
                 if (!host) return;
                 commit();
                 const boxW = host.getBoundingClientRect().width;
@@ -1411,6 +1416,17 @@
                 const start = { x: e.clientX, y: e.clientY, widths: kind === 'tcol' ? t.columns.map((c) => c.width || 1) : t.columns.slice(), w: lay.cardWidth, h: lay.cardHeight };
                 const sumW = start.widths.reduce((a, b) => a + b, 0);
                 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
+                const isCardResize = kind === 'card' || kind === 'card-w' || kind === 'card-h';
+                let sizeBadge = null;
+                if (isCardResize) {
+                    sizeBadge = document.createElement('div');
+                    sizeBadge.id = 'ssSizeBadge';
+                    sizeBadge.className = 'ss-size-badge';
+                    sizeBadge.textContent = `${Math.round(start.w)} × ${Math.round(start.h)} mm`;
+                    sizeBadge.style.left = `${Math.min(window.innerWidth - 130, e.clientX + 14)}px`;
+                    sizeBadge.style.top = `${Math.max(12, e.clientY - 30)}px`;
+                    rootEl.appendChild(sizeBadge);
+                }
                 let raf = 0;
                 const move = (ev) => {
                     const dx = ev.clientX - start.x;
@@ -1422,8 +1438,13 @@
                         t.columns = resizeColumns(start.widths, +idx, (dx / Math.max(1, boxW)) * sumW);
                     } else {
                         t.layout.mode = 'size';
-                        t.layout.cardWidth = clamp(start.w + dx / k, 20, 300);
-                        t.layout.cardHeight = clamp(start.h + dy / k, 15, 300);
+                        t.layout.cardWidth = kind === 'card-h' ? clamp(start.w, 20, 300) : clamp(start.w + dx / k, 20, 300);
+                        t.layout.cardHeight = kind === 'card-w' ? clamp(start.h, 15, 300) : clamp(start.h + dy / k, 15, 300);
+                        if (sizeBadge) {
+                            sizeBadge.textContent = `${t.layout.cardWidth} × ${t.layout.cardHeight} mm`;
+                            sizeBadge.style.left = `${Math.min(window.innerWidth - 130, ev.clientX + 14)}px`;
+                            sizeBadge.style.top = `${Math.max(12, ev.clientY - 30)}px`;
+                        }
                     }
                     if (!raf) raf = requestAnimationFrame(() => { raf = 0; redraw(); });
                 };
@@ -1434,6 +1455,7 @@
                     rz = false;
                     rootEl.classList.remove('ss-resizing');
                     rootEl.style.cursor = '';
+                    if (sizeBadge) sizeBadge.remove();
                     cancelAnimationFrame(raf);
                     touch(state.printing ? 'bar print' : 'bar canvas insp');
                 };

@@ -181,10 +181,20 @@ table.ss-sig td { padding:.2em .45em; vertical-align:middle; overflow:hidden; }
 /* Asas para cambiar tamaños en la vista previa */
 .ss-card { position:relative; }
 .ss-grips { position:absolute; inset:0; pointer-events:none; }
-.ss-rz { position:absolute; top:0; right:-4px; width:8px; height:100%; cursor:col-resize; z-index:2; pointer-events:auto; border-radius:3px; }
+.ss-rz { position:absolute; top:0; right:-4px; width:8px; height:100%; cursor:col-resize; z-index:2; pointer-events:auto; border-radius:3px; touch-action:none; }
 .ss-rz.v { right:auto; transform:translateX(-4px); }
 .ss-rz:hover, .ss-rz.on { background:rgba(37,99,235,.35); }
 .ss-rz.corner { top:auto; right:0; bottom:0; width:14px; height:14px; cursor:nwse-resize; background:linear-gradient(135deg, transparent 50%, rgba(37,99,235,.6) 50%); border-radius:0 0 3px 0; }
+.ss-card-rz { position:absolute; z-index:4; touch-action:none; transition:background-color .15s,opacity .15s,transform .15s; }
+.ss-card-rz-e { top:8px; bottom:8px; right:-6px; width:10px; cursor:ew-resize; border-radius:5px; }
+.ss-card-rz-e::after { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:4px; height:28px; border-radius:999px; background:var(--border-strong); transition:background-color .15s,height .15s; }
+.ss-card-rz-e:hover::after { background:var(--accent); height:38px; }
+.ss-card-rz-s { left:12px; right:16px; height:10px; cursor:ns-resize; border-radius:5px; }
+.ss-card-rz-s::after { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); height:4px; width:34px; border-radius:999px; background:var(--border-strong); transition:background-color .15s,width .15s; }
+.ss-card-rz-s:hover::after { background:var(--accent); width:46px; }
+.ss-card-rz-se { right:-7px; width:15px; height:15px; cursor:nwse-resize; border-radius:4px; background:var(--accent); border:2px solid var(--paper); box-shadow:0 2px 6px rgba(15,23,42,.25); }
+.ss-card-rz-se:hover { transform:scale(1.18); }
+.ss-size-badge { position:fixed; z-index:92; pointer-events:none; background:var(--strong); color:var(--bg); font-family:'JetBrains Mono',ui-monospace,monospace; font-size:11px; font-weight:700; padding:4px 8px; border-radius:6px; box-shadow:0 6px 18px rgba(15,23,42,.3); white-space:nowrap; }
 .ss-resizing, .ss-resizing * { cursor:inherit !important; user-select:none; }
 .ss-cardedit .ss-insert { margin:0; }
 .ss-cardedit:not(.formulas) .ss-cell { min-height:0; }

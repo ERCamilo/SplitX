@@ -283,6 +283,9 @@ describe('index.html structural & script integrity', () => {
         assert.match(sheetCss, /\.ss-btn\[aria-pressed="true"\]/, 'sheet-studio.css must style active mode buttons');
         assert.match(sheetCss, /@media \(max-width:1024px\)/, 'sheet-studio.css must provide responsive layout for tablet/mobile');
         assert.match(sheetCss, /@media \(hover:none\)/, 'sheet-studio.css must reveal row handles/menus on touch devices');
+        assert.match(sheetJs, /data-resize="card-w"/, 'SheetStudio canvas card must expose right-edge width resize handle');
+        assert.match(sheetJs, /data-resize="card-h"/, 'SheetStudio canvas card must expose bottom-edge height resize handle');
+        assert.match(sheetJs, /data-resize="card"/, 'SheetStudio canvas card must expose corner resize handle');
 
         // Principal UX
         assert.match(appJs, /Eliminado: \$\{removedLabel\}[\s\S]*onAction:\s*\(\)\s*=>\s*undoAction\(\)/, 'removeEmployee must offer Undo toast wired to undoAction()');
