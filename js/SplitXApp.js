@@ -1446,50 +1446,123 @@ const app = (() => {
         }
     };
 
+    let _invRowsSig = '';
+    const _invRowPool = new Map();
+
+    const destroyInventoryPool = () => {
+        for (const entry of _invRowPool.values()) {
+            if (entry.counter) entry.counter.destroy();
+        }
+        _invRowPool.clear();
+        _invRowsSig = '';
+    };
+
     const renderInventory = (leftoverInventory, processedEmployees, loanFundResult = null, ledger = null) => {
         const container = document.getElementById('inventoryList');
-        container.innerHTML = '';
+        if (!container) return;
 
+        const isRoundCoins = state.roundCoins !== false;
+        const sig = state.denominations.map(d => `${d}:${getBillStyle(d)}:${getBillImage(d) ? 1 : 0}`).join('|') + `::${isRoundCoins ? 1 : 0}`;
+        const canReuse = sig === _invRowsSig && container.children.length === state.denominations.length && _invRowPool.size === state.denominations.length;
+
+        if (!canReuse) {
+            destroyInventoryPool();
+            container.innerHTML = '';
+            state.denominations.forEach(denom => {
+                const div = document.createElement('div');
+                div.className = 'inv-row';
+                const billStyle = getBillStyle(denom);
+                const qty = state.inventory[denom] || 0;
+                const isCoinDenom = isCoin(denom);
+                const isRound = isRoundCoins && isCoinDenom;
+                const shapeClass = isRound ? 'chip-vector-coin' : 'chip-vector-banknote';
+                const shapeStyle = isRound ? 'width:32px;height:32px;' : 'width:54px;height:28px;';
+                const hasImg = !!getBillImage(denom);
+                const innerHTML = hasImg ? '' : (isRound ? `<div class="coin-inner"></div><span class="coin-text">${denom}</span>` : `<div class="banknote-inner"></div><span class="banknote-text">${denom}</span>`);
+
+                div.innerHTML = `
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="bill-chip ${shapeClass} shrink-0" style="${billStyle};${shapeStyle}">
+                            ${innerHTML}
+                        </div>
+                        <div class="flex flex-col leading-tight min-w-0">
+                            <span class="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">
+                                × <span data-inv-qty class="font-bold font-mono text-sm sm:text-base"></span>
+                            </span>
+                            <span data-inv-meta class="text-[10px] font-mono hidden"></span>
+                        </div>
+                    </div>
+                    <div data-inv-stepper class="shrink-0"></div>
+                `;
+
+                const stepperHost = div.querySelector('[data-inv-stepper]');
+                let counter = null;
+                if (typeof SplitXRollingCounter !== 'undefined' && stepperHost) {
+                    counter = SplitXRollingCounter.create(stepperHost, {
+                        value: qty,
+                        min: 0,
+                        max: 99999,
+                        step: 1,
+                        size: 'sm',
+                        label: `Cantidad de billetes de ${denom}`,
+                        minusLabel: `Restar billete de ${denom}`,
+                        plusLabel: `Sumar billete de ${denom}`,
+                        onChange: (nextVal) => updateInventory(denom, nextVal),
+                    });
+                } else if (stepperHost) {
+                    stepperHost.innerHTML = `
+                        <div class="flex items-center gap-1.5">
+                            <button data-sx-click="adjustInv" data-sx-arg="${denom}" data-sx-arg2="-1" class="stepper-btn minus" aria-label="Restar billete de ${denom}">−</button>
+                            <input type="number" value="${qty}" data-sx-change="updateInventory" data-sx-arg="${denom}" class="w-14 text-center border border-slate-200 dark:border-slate-700 rounded-lg py-1 px-1 text-sm font-bold font-mono text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900">
+                            <button data-sx-click="adjustInv" data-sx-arg="${denom}" data-sx-arg2="1" class="stepper-btn plus" aria-label="Sumar billete de ${denom}">+</button>
+                        </div>`;
+                }
+
+                container.appendChild(div);
+                _invRowPool.set(denom, {
+                    row: div,
+                    qtyEl: div.querySelector('[data-inv-qty]'),
+                    metaEl: div.querySelector('[data-inv-meta]'),
+                    counter,
+                });
+            });
+            _invRowsSig = sig;
+        }
+
+        // Actualiza in-place contadores y etiquetas sin destruir el DOM (preserva animaciones del odómetro)
         state.denominations.forEach(denom => {
-            const div = document.createElement('div');
-            div.className = "inv-row";
-            const billStyle = getBillStyle(denom);
+            const entry = _invRowPool.get(denom);
+            if (!entry) return;
             const qty = state.inventory[denom] || 0;
             const committed = ledger?.committedBills?.[denom] || 0;
             const freeInHand = ledger?.physicalLooseOnTable?.[denom] ?? qty;
             const overQty = ledger?.overcommittedDenoms?.[denom] || 0;
-            const isCoinDenom = isCoin(denom);
-            const isRound = state.roundCoins !== false && isCoinDenom;
-            const shapeClass = isRound ? 'chip-vector-coin' : 'chip-vector-banknote';
-            const shapeStyle = isRound ? 'width:32px;height:32px;' : 'width:54px;height:28px;';
-            const hasImg = !!getBillImage(denom);
-            const innerHTML = hasImg ? '' : (isRound ? `<div class="coin-inner"></div><span class="coin-text">${denom}</span>` : `<div class="banknote-inner"></div><span class="banknote-text">${denom}</span>`);
-            if (overQty > 0) div.classList.add('inv-row-overcommitted', 'border-rose-300', 'dark:border-rose-800', 'bg-rose-50/40', 'dark:bg-rose-950/30');
 
-            div.innerHTML = `
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="bill-chip ${shapeClass} shrink-0" style="${billStyle};${shapeStyle}">
-                        ${innerHTML}
-                    </div>
-                    <div class="flex flex-col leading-tight">
-                        <span class="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">
-                            × <span class="font-bold font-mono text-sm sm:text-base ${qty > 0 ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'}">${qty}</span>
-                        </span>
-                        ${overQty > 0
-                    ? `<span class="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400">faltan ${overQty} (apart.: ${committed})</span>`
-                    : (committed > 0 ? `<span class="text-[10px] font-mono font-semibold text-blue-600 dark:text-sky-400">en mano: ${freeInHand}</span>` : '')}
-                    </div>
-                </div>
-                <div class="flex items-center gap-1.5">
-                    <button data-sx-click="adjustInv" data-sx-arg="${denom}" data-sx-arg2="-1" class="stepper-btn minus" aria-label="Restar billete de ${denom}">−</button>
-                    <input type="number"
-                        value="${qty}"
-                        data-sx-change="updateInventory" data-sx-arg="${denom}"
-                        class="w-14 text-center border border-slate-200 dark:border-slate-700 rounded-lg py-1 px-1 text-sm font-bold font-mono text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 focus:bg-white dark:focus:bg-slate-950 focus:ring-1 focus:ring-blue-500 outline-none transition-colors">
-                    <button data-sx-click="adjustInv" data-sx-arg="${denom}" data-sx-arg2="1" class="stepper-btn plus" aria-label="Sumar billete de ${denom}">+</button>
-                </div>
-            `;
-            container.appendChild(div);
+            entry.row.classList.toggle('inv-row-overcommitted', overQty > 0);
+            entry.row.classList.toggle('border-rose-300', overQty > 0);
+            entry.row.classList.toggle('dark:border-rose-800', overQty > 0);
+            entry.row.classList.toggle('bg-rose-50/40', overQty > 0);
+            entry.row.classList.toggle('dark:bg-rose-950/30', overQty > 0);
+
+            if (entry.qtyEl) {
+                entry.qtyEl.textContent = String(qty);
+                entry.qtyEl.className = `font-bold font-mono text-sm sm:text-base ${qty > 0 ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'}`;
+            }
+            if (entry.metaEl) {
+                if (overQty > 0) {
+                    entry.metaEl.textContent = `faltan ${overQty} (apart.: ${committed})`;
+                    entry.metaEl.className = 'text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400';
+                } else if (committed > 0) {
+                    entry.metaEl.textContent = `en mano: ${freeInHand}`;
+                    entry.metaEl.className = 'text-[10px] font-mono font-semibold text-blue-600 dark:text-sky-400';
+                } else {
+                    entry.metaEl.textContent = '';
+                    entry.metaEl.className = 'text-[10px] font-mono hidden';
+                }
+            }
+            if (entry.counter) {
+                entry.counter.setValue(qty, { silent: true, animate: canReuse });
+            }
         });
 
         // Render Smart Advisor

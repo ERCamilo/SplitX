@@ -32,6 +32,7 @@
     "js/SplitXBackup.js",
     "js/SplitXExport.js",
     "js/SplitXDialogs.js",
+    "js/SplitXRollingCounter.js",
     "js/SplitXEmployeeCard.js",
     "js/SplitXConfigUI.js",
     "js/SplitXEditModal.js",

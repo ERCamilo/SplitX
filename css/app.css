@@ -1007,6 +1007,181 @@ html.dark .advisor-box {
     color: #fdba74 !important;
 }
 
+/* ── SplitX Rolling Counter (adaptado de Bencho Rolling Counter, MIT) ── */
+.sx-rct {
+    --rct-slab: #ffffff;
+    --rct-on: #0f172a;
+    --rct-edge: #e2e8f0;
+    --rct-btn-bg: #f1f5f9;
+    --rct-btn-hover: #e2e8f0;
+    --rct-btn-fg: #475569;
+    --rct-plus-bg: #eff6ff;
+    --rct-plus-hover: #dbeafe;
+    --rct-plus-fg: #2563eb;
+    --rct-minus-hover-bg: #fef2f2;
+    --rct-minus-hover-fg: #e11d48;
+    --rct-signal: #2563eb;
+    --rct-pad: 3px;
+    --rct-r: 11px;
+    --rct-in: calc(var(--rct-r) - var(--rct-pad));
+    --rct-cell: 28px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    padding: var(--rct-pad);
+    border-radius: var(--rct-r);
+    background: var(--rct-slab);
+    color: var(--rct-on);
+    box-shadow: 0 0 0 1px var(--rct-edge), 0 1px 2px rgba(15, 23, 42, 0.04);
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+.sx-rct--md {
+    --rct-pad: 4px;
+    --rct-r: 14px;
+    --rct-cell: 38px;
+}
+.sx-rct-btn {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: var(--rct-cell);
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--rct-in);
+    background: var(--rct-btn-bg);
+    color: var(--rct-btn-fg);
+    cursor: pointer;
+    transition: scale 200ms cubic-bezier(0.3, 0.9, 0.4, 1), background-color 160ms ease, color 160ms ease, opacity 140ms ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.sx-rct--md .sx-rct-btn { width: 38px; }
+.sx-rct-btn--minus:hover:not(:disabled) {
+    background: var(--rct-minus-hover-bg);
+    color: var(--rct-minus-hover-fg);
+}
+.sx-rct-btn--plus {
+    background: var(--rct-plus-bg);
+    color: var(--rct-plus-fg);
+}
+.sx-rct-btn--plus:hover:not(:disabled) {
+    background: var(--rct-plus-hover);
+}
+.sx-rct-btn:active:not(:disabled) {
+    scale: 0.9;
+    transition-duration: 110ms;
+}
+.sx-rct-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+.sx-rct-btn:focus-visible,
+.sx-rct-num:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--rct-slab), 0 0 0 4px var(--rct-signal);
+}
+.sx-rct-num {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 34px;
+    padding: 0 8px;
+    height: var(--rct-cell);
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: var(--rct-cell);
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    border-radius: 6px;
+    mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+    -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+}
+.sx-rct--md .sx-rct-num {
+    min-width: 48px;
+    padding: 0 12px;
+    font-size: 24px;
+}
+.sx-rct.is-editing .sx-rct-num {
+    mask-image: none;
+    -webkit-mask-image: none;
+    cursor: text;
+}
+.sx-rct.is-editing .sx-rct-pair {
+    visibility: hidden;
+}
+.sx-rct-pair { display: flex; }
+.sx-rct-col {
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    height: var(--rct-cell);
+    transition: width 320ms cubic-bezier(0.3, 1.2, 0.4, 1), opacity 220ms ease;
+}
+.sx-rct-col[data-on] {
+    width: 0.64em;
+    opacity: 1;
+}
+.sx-rct-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    will-change: transform;
+}
+.sx-rct-strip > span {
+    height: var(--rct-cell);
+    display: block;
+}
+.sx-rct-sep {
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: width 320ms cubic-bezier(0.3, 1.2, 0.4, 1), opacity 220ms ease;
+}
+.sx-rct-sep[data-on] {
+    width: 0.3em;
+    opacity: 1;
+}
+.sx-rct-edit {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--rct-on);
+    font: inherit;
+    text-align: center;
+    outline: none;
+    -moz-appearance: textfield;
+}
+.sx-rct-edit::-webkit-outer-spin-button,
+.sx-rct-edit::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+html.dark .sx-rct {
+    --rct-slab: #0b1220;
+    --rct-on: #f8fafc;
+    --rct-edge: #1e293b;
+    --rct-btn-bg: #172033;
+    --rct-btn-hover: #1e293b;
+    --rct-btn-fg: #94a3b8;
+    --rct-plus-bg: rgba(37, 99, 235, 0.22);
+    --rct-plus-hover: rgba(37, 99, 235, 0.36);
+    --rct-plus-fg: #93c5fd;
+    --rct-minus-hover-bg: rgba(225, 29, 72, 0.22);
+    --rct-minus-hover-fg: #fda4af;
+    --rct-signal: #38bdf8;
+    box-shadow: 0 0 0 1px var(--rct-edge);
+}
+
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto !important; }
     *, *::before, *::after {
