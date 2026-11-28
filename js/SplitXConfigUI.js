@@ -45,12 +45,12 @@
                     const isSelected = activeCurr === p.code;
                     presetsHTML += `
                         <button type="button" data-sx-click="setCurrencyPreset" data-sx-arg="${key}"
-                            class="p-2 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 ${isSelected ? 'bg-blue-50/90 dark:bg-blue-950/70 border-blue-500 dark:border-blue-500 shadow-xs ring-1 ring-blue-500/20' : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-850'}">
+                            class="p-2 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 ${isSelected ? 'bg-blue-50/90 dark:bg-blue-950/70 border-blue-500 dark:border-blue-500 shadow-sm ring-1 ring-blue-500/20' : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}">
                             <div class="min-w-0 flex-grow">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="text-base leading-none">${p.flag}</span>
                                     <span class="text-xs font-bold text-slate-800 dark:text-slate-100">${p.code}</span>
-                                    <span class="text-[10px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700">${p.symbol}</span>
+                                    <span class="text-[10px] font-mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700">${p.symbol}</span>
                                 </div>
                                 <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5" title="${p.name}">${p.name}</div>
                             </div>
@@ -72,7 +72,7 @@
                 state.denominations.forEach((/** @type {number} */ d) => {
                     const chip = document.createElement('div');
                     const isCoinDenom = deps.isCoin(d);
-                    chip.className = `px-3 py-1.5 rounded-lg text-xs font-bold font-mono flex items-center gap-2 border shadow-2xs ${isCoinDenom ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/80' : 'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/80'}`;
+                    chip.className = `px-3 py-1.5 rounded-lg text-xs font-bold font-mono flex items-center gap-2 border shadow-sm ${isCoinDenom ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/80' : 'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/80'}`;
                     chip.innerHTML = `
                         <span>${deps.escapeHTML(state.currencySymbol || '')} ${d} ${isCoinDenom ? '<span class="text-[9px] font-sans font-normal opacity-70">🪙</span>' : '<span class="text-[9px] font-sans font-normal opacity-70">💵</span>'}</span>
                         <button type="button" data-sx-click="removeDenom" data-sx-arg="${d}" class="text-slate-400 hover:text-rose-500 transition-colors -mr-1" title="Eliminar denominación" aria-label="Eliminar denominación ${d}"><i class="fa-solid fa-xmark text-xs"></i></button>
@@ -140,7 +140,7 @@
                 if (btn) {
                     const isActive = currentTextMode === m;
                     btn.className = isActive
-                        ? 'py-1.5 px-2 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs flex items-center justify-center gap-1.5'
+                        ? 'py-1.5 px-2 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm flex items-center justify-center gap-1.5'
                         : 'py-1.5 px-2 text-xs font-medium rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center gap-1.5';
                 }
             });
@@ -151,7 +151,7 @@
                 if (btn) {
                     const isActive = currentFmt === f;
                     btn.className = isActive
-                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs font-bold'
+                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm font-bold'
                         : 'px-2.5 py-1 rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200';
                 }
             });
@@ -162,7 +162,7 @@
                 if (btn) {
                     const isActive = currentSz === s;
                     btn.className = isActive
-                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs font-bold'
+                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm font-bold'
                         : 'px-2.5 py-1 rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200';
                 }
             });
@@ -173,7 +173,7 @@
                 if (btn) {
                     const isActive = String(currentCols) === String(c);
                     btn.className = isActive
-                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs font-bold'
+                        ? 'px-2.5 py-1 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm font-bold'
                         : 'px-2.5 py-1 rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200';
                 }
             });
@@ -190,7 +190,7 @@
                 if (btn) {
                     const isActive = currentScheme === sc;
                     btn.className = isActive
-                        ? 'py-1.5 px-2.5 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs flex items-center justify-center gap-1.5'
+                        ? 'py-1.5 px-2.5 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm flex items-center justify-center gap-1.5'
                         : 'py-1.5 px-2.5 text-xs font-medium rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center gap-1.5';
                 }
             });
@@ -201,7 +201,7 @@
                 if (btn) {
                     const isActive = currentNumMode === nm;
                     btn.className = isActive
-                        ? 'py-1.5 px-2.5 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs flex items-center justify-center gap-1.5'
+                        ? 'py-1.5 px-2.5 text-xs font-bold rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm flex items-center justify-center gap-1.5'
                         : 'py-1.5 px-2.5 text-xs font-medium rounded-md transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center gap-1.5';
                 }
             });
@@ -284,7 +284,7 @@
                 const btn = document.getElementById(`cfgTab-${t}`);
                 if (btn) {
                     btn.className = (t === tab)
-                        ? 'flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 shadow-xs'
+                        ? 'flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 shadow-sm'
                         : 'flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200';
                 }
                 const view = document.getElementById(`cfgView-${t}`);

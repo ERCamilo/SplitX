@@ -43,3 +43,4 @@ html.dark .sxdoc {--dbg:#0b1120;--dsurface:#0f172a;--dfg:#e2e8f0;--dmuted:#94a3b
 .sxdoc .footer {padding:8px 16px;font-size:12px;color:var(--dmuted);text-align:center}
 @media(max-width:1100px){.sxdoc .body{grid-template-columns:minmax(200px,240px) minmax(340px,1fr)}.sxdoc .preview-panel{grid-column:1/-1}}
 @media(max-width:680px){.sxdoc .body{grid-template-columns:minmax(0,1fr);padding:10px}.sxdoc .preview-panel{grid-column:auto}.sxdoc .bar{padding:9px;gap:6px}.sxdoc .bar h1{font-size:15px;flex-basis:100%;margin:0}.sxdoc .bar select{flex:1 1 140px;max-width:none}.sxdoc .editor{padding:15px;min-height:330px}}
+@media(prefers-reduced-motion:reduce){.sxdoc *,.sxdoc *::before,.sxdoc *::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}}

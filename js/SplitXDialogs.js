@@ -203,7 +203,7 @@
             const actionsEl = doc.getElementById('dialogActions');
 
             const currentStyle = TYPE_STYLES[type] || TYPE_STYLES.info;
-            if (iconCont) iconCont.className = `w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-xl shadow-xs ${currentStyle.container}`;
+            if (iconCont) iconCont.className = `w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-xl shadow-sm ${currentStyle.container}`;
             if (iconEl) iconEl.className = `fa-solid ${icon || currentStyle.defaultIcon}`;
             if (titleEl) titleEl.textContent = title;
             if (msgEl) msgEl.innerHTML = typeof message === 'string' ? escapeHTML(message).replace(/\n/g, '<br>') : '';
@@ -213,7 +213,7 @@
                 buttons.forEach(btn => {
                     const b = doc.createElement('button');
                     b.type = 'button';
-                    const baseClass = 'px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer';
+                    const baseClass = 'px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer';
                     const customClass = btn.class || (btn.isPrimary
                         ? currentStyle.btnPrimary
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800');

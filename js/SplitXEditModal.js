@@ -201,11 +201,11 @@
             const sym = byId(field === 'bonus' ? 'bonusSymbol' : 'discountSymbol');
             if (btnFixed && btnPct && sym) {
                 if (isFixed) {
-                    btnFixed.className = 'px-2 py-0.5 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs';
+                    btnFixed.className = 'px-2 py-0.5 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm';
                     btnPct.className = 'px-2 py-0.5 rounded-md transition-all text-slate-500 dark:text-slate-400';
                     sym.textContent = deps.getCurrencySymbol();
                 } else {
-                    btnPct.className = 'px-2 py-0.5 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs';
+                    btnPct.className = 'px-2 py-0.5 rounded-md transition-all bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-sm';
                     btnFixed.className = 'px-2 py-0.5 rounded-md transition-all text-slate-500 dark:text-slate-400';
                     sym.textContent = '%';
                 }

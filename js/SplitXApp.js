@@ -1860,7 +1860,7 @@ const app = (() => {
             summaryContainer.innerHTML = `
                 <div class="flex flex-col gap-2.5">
                     <!-- Header Card -->
-                    <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between gap-3">
+                    <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
                         <div class="flex flex-col gap-1 min-w-0">
                             <div class="flex items-baseline gap-2 flex-wrap">
                                 <span class="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono">${payrollSummary.loansCount || 0}</span>
@@ -1878,7 +1878,7 @@ const app = (() => {
                                 </div>
                             ` : ''}
                         </div>
-                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-teal-700 dark:bg-teal-600 text-white shadow-xs shrink-0">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-teal-700 dark:bg-teal-600 text-white shadow-sm shrink-0">
                             <i class="fa-solid fa-tag text-[9px]"></i> Resumen de Recaudación
                         </span>
                     </div>
@@ -1886,7 +1886,7 @@ const app = (() => {
                     <!-- Middle 2-Column Grid -->
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-stretch">
                         <!-- Left: Cascada Contable Detallada -->
-                        <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between h-full">
+                        <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between h-full">
                             <div class="font-mono text-xs">
                                 <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
                                     <span class="font-semibold text-slate-700 dark:text-slate-300">Bruto total:</span>
@@ -1914,7 +1914,7 @@ const app = (() => {
                         </div>
 
                         <!-- Right: Recaudación restante en banco (Proporcional y Balanceada) -->
-                        <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between gap-4 h-full">
+                        <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between gap-4 h-full">
                             <div class="flex flex-col justify-between h-full py-1">
                                 <div>
                                     <div class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Recaudación restante</div>
@@ -1937,7 +1937,7 @@ const app = (() => {
                     </div>
 
                     <!-- Bottom Card: Fondo para nuevos préstamos -->
-                    <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border ${loanFundResult.status === 'error' ? 'border-rose-200 dark:border-rose-900 bg-rose-50/20 dark:bg-rose-950/20' : 'border-slate-200/80 dark:border-slate-800'} shadow-xs flex flex-wrap items-center justify-between gap-3">
+                    <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border ${loanFundResult.status === 'error' ? 'border-rose-200 dark:border-rose-900 bg-rose-50/20 dark:bg-rose-950/20' : 'border-slate-200/80 dark:border-slate-800'} shadow-sm flex flex-wrap items-center justify-between gap-3">
                         <div class="flex flex-col gap-1.5 min-w-0">
                             <div class="loan-fund-bills flex flex-wrap items-center gap-2">
                                 ${fundBillsHTML || `<span class="text-[11px] ${loanFundResult.status === 'error' ? 'text-rose-500 dark:text-rose-400' : 'text-slate-400 dark:text-slate-500 italic'}">${loanFund > 0 ? 'Sin billetes asignados en caja.' : 'Indica un monto para reservar.'}</span>`}
@@ -2570,13 +2570,17 @@ const app = (() => {
 
     // Mobile Add Employee Drawer
     const openAddDrawer = () => {
+        const drawer = document.getElementById('addDrawer');
         document.getElementById('addDrawerBackdrop').classList.add('open');
-        document.getElementById('addDrawer').classList.add('open');
+        drawer.removeAttribute('inert');
+        drawer.classList.add('open');
         setTimeout(() => document.getElementById('empNameMobile').focus(), 320);
     };
     const closeAddDrawer = () => {
+        const drawer = document.getElementById('addDrawer');
         document.getElementById('addDrawerBackdrop').classList.remove('open');
-        document.getElementById('addDrawer').classList.remove('open');
+        drawer.classList.remove('open');
+        drawer.setAttribute('inert', '');
     };
     const addEmployeeMobile = () => {
         const nameInput = document.getElementById('empNameMobile');

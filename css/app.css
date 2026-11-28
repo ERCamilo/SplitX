@@ -27,10 +27,15 @@ html { scroll-padding-top: 4.5rem; }
     from { opacity: 0; }
     to { opacity: 1; }
 }
+@keyframes toastIn {
+    from { transform: translateY(8px) scale(0.98); opacity: 0; }
+    to { transform: translateY(0) scale(1); opacity: 1; }
+}
 
 .anim-pop   { animation: popIn   0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
 .anim-slide { animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
 .anim-fade  { animation: fadeIn  0.15s ease forwards; }
+#toastRegion > * { animation: toastIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 
 /* Scrollbars (standard properties first + guarded WebKit fallback) */
 html, body, * {
@@ -62,7 +67,7 @@ html, body, * {
 
 /* Mobile segmented control */
 .seg-control { display: flex; background: #f1f5f9; border-radius: 10px; padding: 3px; gap: 2px; }
-.seg-btn { flex: 1; padding: 7px 12px; border-radius: 7px; font-size: 13px; font-weight: 500; border: none; cursor: pointer; transition: all .18s; color: #64748b; background: transparent; }
+.seg-btn { flex: 1; padding: 7px 12px; border-radius: 7px; font-size: 13px; font-weight: 500; border: none; cursor: pointer; transition: background-color .18s, color .18s, box-shadow .18s; color: #64748b; background: transparent; }
 .seg-btn.active { background: white; color: #1e293b; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
 
 /* Mobile bottom nav */
@@ -83,8 +88,10 @@ html, body, * {
     flex: 1; display: flex; flex-direction: column; align-items: center;
     gap: 2px; padding: 4px 0; cursor: pointer;
     font-size: 10px; font-weight: 500; color: #94a3b8;
+    background: transparent; border: 0;
     transition: color .15s;
 }
+.bnav-item:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 8px; }
 .bnav-item.active { color: var(--blue); }
 .bnav-icon {
     width: 28px; height: 28px; border-radius: 8px;
@@ -109,10 +116,12 @@ html, body, * {
 
 /* Add Employee Drawer (mobile) */
 .add-drawer-backdrop {
-    display: none; position: fixed; inset: 0; z-index: 45;
+    position: fixed; inset: 0; z-index: 45;
     background: rgba(15,23,42,.45); backdrop-filter: blur(3px);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .22s ease, visibility .22s ease;
 }
-.add-drawer-backdrop.open { display: block; }
+.add-drawer-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; }
 .add-drawer {
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 46;
     background: white; border-radius: 20px 20px 0 0;
@@ -996,4 +1005,13 @@ html.dark .advisor-box {
     background: #2a1506 !important;
     border-top: 1px solid #9a3412 !important;
     color: #fdba74 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto !important; }
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

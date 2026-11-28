@@ -290,4 +290,31 @@ describe('index.html structural & script integrity', () => {
         assert.match(editJs, /Modo «Sin Préstamos»/, 'EditModal must clearly indicate when payrollMode is normal (Sin Préstamos)');
         assert.match(appCss, /#empSearchInput::-webkit-search-cancel-button/, 'app.css must hide duplicate native search cancel button');
     });
+
+    test('Fase 3 Motion & A11y guards: reduced-motion, keyboard bottom-nav, switch focus rings, inert drawer & zero dead Tailwind v4 classes', () => {
+        const appCss = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+        const sheetCss = fs.readFileSync(path.join(ROOT, 'css', 'sheet-studio.css'), 'utf8');
+        const docCss = fs.readFileSync(path.join(ROOT, 'css', 'document-studio.css'), 'utf8');
+
+        assert.match(appCss, /prefers-reduced-motion:\s*reduce/, 'app.css must respect prefers-reduced-motion');
+        assert.match(sheetCss, /prefers-reduced-motion:\s*reduce/, 'sheet-studio.css must respect prefers-reduced-motion');
+        assert.match(docCss, /prefers-reduced-motion:\s*reduce/, 'document-studio.css must respect prefers-reduced-motion');
+        assert.match(appCss, /@keyframes\s+toastIn/, 'app.css must animate toast entrance smoothly');
+
+        // Keyboard & screen-reader A11y
+        assert.match(html, /<div class="add-drawer" id="addDrawer" inert>/, '#addDrawer must start inert when closed');
+        for (const id of ['bnav-nomina', 'bnav-caja', 'bnav-banco', 'bnav-cuadre', 'bnav-ajustes']) {
+            assert.match(html, new RegExp(`<button\\s+type="button"[^>]*id="${id}"`), `#${id} must be a semantic <button>`);
+        }
+        const focusRings = (html.match(/peer-focus-visible:ring-2/g) || []).length;
+        assert.ok(focusRings >= 5, `all 5 settings switches must expose peer-focus-visible:ring-2 (found ${focusRings})`);
+
+        // Zero dead Tailwind v4 classes across index.html and js/
+        const deadRe = /\b(?:shadow-xs|shadow-2xs|drop-shadow-xs|slate-750|slate-850|py-0\.2)\b/;
+        const checkedFiles = ['index.html', 'js/SplitXApp.js', 'js/SplitXConfigUI.js', 'js/SplitXDialogs.js', 'js/SplitXEditModal.js', 'js/SplitXEmployeeCard.js'];
+        for (const rel of checkedFiles) {
+            const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+            assert.equal(deadRe.test(src), false, `${rel} must not contain dead Tailwind v4 utility classes`);
+        }
+    });
 });

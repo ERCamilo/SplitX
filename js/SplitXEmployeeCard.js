@@ -404,11 +404,11 @@
 
         let badgeHTML = '';
         if (isPreview) {
-            badgeHTML = `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Tarjeta de muestra"><i class="fa-solid fa-eye text-[8px]"></i>Muestra</span>`;
+            badgeHTML = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Tarjeta de muestra"><i class="fa-solid fa-eye text-[8px]"></i>Muestra</span>`;
         } else if (emp.isManual) {
-            badgeHTML = `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Agregado manualmente"><i class="fa-solid fa-user-plus text-[8px]"></i>Manual</span>`;
+            badgeHTML = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Agregado manualmente"><i class="fa-solid fa-user-plus text-[8px]"></i>Manual</span>`;
         } else if (emp.isEdited) {
-            badgeHTML = `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 shrink-0" title="Modificado de importación original"><i class="fa-solid fa-pen text-[8px]"></i>Editado</span>`;
+            badgeHTML = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 shrink-0" title="Modificado de importación original"><i class="fa-solid fa-pen text-[8px]"></i>Editado</span>`;
         }
 
         let errorNoteHTML = '';
@@ -432,10 +432,10 @@
         const nameWasEdited = !!(emp.isEdited && emp.originalData && emp.originalData.name && emp.name !== emp.originalData.name);
         const displayName = (hasEmpNum && emp.employeeName && !nameWasEdited) ? String(emp.employeeName) : String(emp.name || '');
         const refBadgeHTML = (cardNumberMode === 'order' && hasEmpNum)
-            ? `<span class="px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0" title="Referencia SA">Ref #${escapeHTML(emp.employeeNumber)}</span>`
+            ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0" title="Referencia SA">Ref #${escapeHTML(emp.employeeNumber)}</span>`
             : '';
         const packedBadgeHTML = isPacked
-            ? `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Dinero apartado en sobre (desglose fijado)"><i class="fa-solid fa-lock text-[8px]"></i>En sobre</span>`
+            ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 shrink-0" title="Dinero apartado en sobre (desglose fijado)"><i class="fa-solid fa-lock text-[8px]"></i>En sobre</span>`
             : '';
 
         // Undo button adopts the PREVIOUS state's color so its destination is obvious at a glance
@@ -488,12 +488,12 @@
                 </button>
                 <div class="flex flex-col items-center gap-1.5 mt-auto">
                     <button type="button" ${act('edit')}
-                        class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-750 transition-all border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-500 bg-white dark:bg-slate-800 shadow-2xs"
+                        class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-700 transition-all border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-500 bg-white dark:bg-slate-800 shadow-sm"
                         title="Editar datos y nómina" aria-label="Editar datos y nómina">
                         <i class="fa-solid fa-pen text-[11px]"></i>
                     </button>
                     <button type="button" ${act('revert-status')} ${canUndo ? '' : 'disabled'}
-                        class="emp-undo-btn w-7 h-7 rounded-lg flex items-center justify-center transition-all shadow-2xs border ${undoColorClass}"
+                        class="emp-undo-btn w-7 h-7 rounded-lg flex items-center justify-center transition-all shadow-sm border ${undoColorClass}"
                         title="${escapeHTML(undoTitle)}" aria-label="${escapeHTML(undoTitle)}">
                         ${undoSvg}
                     </button>
