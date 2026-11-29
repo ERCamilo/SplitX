@@ -397,11 +397,15 @@
             const el = $('#ssBar');
             if (!el) return;
             const h = history();
+            const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+            const themeBtn = `<button class="ss-btn ghost" type="button" data-act="toggle-theme" title="${isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}" aria-label="${isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}">${isDark ? '☀ Claro' : '🌙 Oscuro'}</button>`;
             el.innerHTML = state.printing
-                ? `<button class="ss-btn" type="button" data-act="print-back">← Editar plantilla</button>
+                ? `<button class="ss-btn ghost" type="button" data-act="close" aria-label="Volver a SplitX">← SplitX</button>
+                   <button class="ss-btn" type="button" data-act="print-back">← Editar plantilla</button>
                    <span class="ss-title">Imprimir · ${esc(activeEntry().name)}</span><div class="ss-grow"></div>
-                   <button class="ss-btn ghost" type="button" data-act="close">Cerrar ✕</button>`
-                : `<span class="ss-title">Hojas imprimibles</span>
+                   ${themeBtn}`
+                : `<button class="ss-btn ghost" type="button" data-act="close" aria-label="Volver a SplitX">← SplitX</button>
+                   <span class="ss-title">Hojas imprimibles</span>
                    <div class="ss-seg" role="group" aria-label="Tipo de hoja">
                      <button type="button" data-act="sheet" data-v="A" aria-pressed="${state.sheet === 'A'}">Tarjeta del sobre</button>
                      <button type="button" data-act="sheet" data-v="B" aria-pressed="${state.sheet === 'B'}">Hoja de firmas</button>
@@ -412,9 +416,9 @@
                    <div class="ss-grow"></div>
                    <button class="ss-btn ghost" type="button" data-act="undo" ${h.canUndo() ? '' : 'disabled'} title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
                    <button class="ss-btn ghost" type="button" data-act="redo" ${h.canRedo() ? '' : 'disabled'} title="Rehacer (Ctrl+Y)">↷ Rehacer</button>
+                   ${themeBtn}
                    <button class="ss-btn ghost" type="button" data-act="tour" title="Guía rápida" aria-label="Guía rápida">?</button>
-                   <button class="ss-btn primary" type="button" data-act="print-step">Imprimir…</button>
-                   <button class="ss-btn ghost" type="button" data-act="close" aria-label="Cerrar hojas imprimibles">Cerrar ✕</button>`;
+                   <button class="ss-btn primary" type="button" data-act="print-step">Imprimir…</button>`;
         };
 
         const renderPageBar = () => {
@@ -493,13 +497,21 @@
                 <div class="ss-vars-grid">
                   <div class="ss-vars-col-list">
                     <h3 style="margin:0 0 8px;font-size:13px;color:var(--muted,#64748b)">Guardadas (${state.store.variables.length})</h3>
-                    <div id="ssVarsList" style="display:flex;flex-direction:column;gap:5px;max-height:360px;overflow:auto">
-                      ${state.store.variables.length ? state.store.variables.map(v =>
-                    `<div class="ss-row-btns" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:6px 0">
-                          <span style="min-width:0"><strong>${esc(v.label)}</strong><br><small style="color:var(--muted,#64748b)">(${esc(v.id)}) · ${v.kind === 'formula' ? 'Fórmula' : 'Número'}${Object.keys(v.overrides || {}).length ? ' · ' + Object.keys(v.overrides).length + ' exc.' : ''}</small></span>
+                    <div id="ssVarsList" style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow:auto">
+                      ${state.store.variables.length ? state.store.variables.map(v => {
+                    const liveVal = samplePaletteVal({ chip: { kind: 'field', key: 'custom:' + v.id } });
+                    return `<div class="ss-row-btns" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:6px 0;gap:6px">
+                          <div style="min-width:0;display:flex;flex-direction:column;gap:2px">
+                            <button type="button" class="ss-vars-drag-chip" draggable="true" data-chip-key="custom:${esc(v.id)}" title="Arrastra a la fórmula o haz clic para usar «${esc(v.label)}»">
+                              <span class="ss-vars-drag-piece">${esc(v.label)}</span>
+                              ${liveVal ? `<span class="ss-vars-drag-val">${esc(liveVal)}</span>` : ''}
+                            </button>
+                            <small style="color:var(--muted,#64748b);font-size:10.5px">(${esc(v.id)}) · ${v.kind === 'formula' ? 'Fórmula' : 'Número'}${Object.keys(v.overrides || {}).length ? ' · ' + Object.keys(v.overrides).length + ' exc.' : ''}</small>
+                          </div>
                           <span style="flex:none"><button class="ss-btn sm" data-act="vars-edit" data-v="${esc(v.id)}" type="button">Editar</button>
                           <button class="ss-btn sm ${state.variableDeleteConfirm === v.id ? 'danger' : ''}" data-act="vars-delete" data-v="${esc(v.id)}" type="button">${state.variableDeleteConfirm === v.id ? 'Confirmar' : 'Eliminar'}</button></span>
-                        </div>`).join('') : '<p class="ss-hint">Todavía no hay variables creadas.</p>'}
+                        </div>`;
+                }).join('') : '<p class="ss-hint">Todavía no hay variables creadas.</p>'}
                     </div>
                   </div>
                   <div class="ss-vars-col-form">
@@ -1279,6 +1291,14 @@
                 variableSeedChips = clone(cell.chips);
                 state.variableEdit = null;
                 renderVariablesDialog();
+            },
+            'toggle-theme': () => {
+                if (typeof globalThis !== 'undefined' && globalThis.app && typeof globalThis.app.toggleTheme === 'function') {
+                    globalThis.app.toggleTheme();
+                } else if (typeof document !== 'undefined') {
+                    document.documentElement.classList.toggle('dark');
+                }
+                renderBar();
             },
             'toggle-pal-vals': () => { state.hidePalVals = !state.hidePalVals; renderPalette(); },
             'vars-open': () => { state.variableEdit = null; state.variableDeleteConfirm = null; renderVariablesDialog(); },

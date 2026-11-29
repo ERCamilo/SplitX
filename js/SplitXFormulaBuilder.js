@@ -1005,7 +1005,7 @@
             guide.className = 'ss-puz-drop-slot ' + (fits ? 'is-fit' : 'is-clash');
             guide.setAttribute('aria-hidden', 'true');
             guide.title = fits ? 'Encaja aquí' : 'Generará un choque aquí';
-            guide.textContent = fits ? 'encaja ✓' : 'choque !';
+            guide.textContent = fits ? '✓' : '!';
             const wraps = canvas.querySelectorAll('.ss-puz-token-wrap');
             canvas.insertBefore(guide, wraps[slot] || canvas.querySelector('#ssVarInlineInput'));
         };
@@ -1023,6 +1023,18 @@
                 e.dataTransfer.setData('text/plain', 'splitx-formula');
             }
         };
+        const varsList = /** @type {HTMLElement | null} */ (q('#ssVarsList'));
+        if (varsList) {
+            varsList.addEventListener('dragstart', dragStart);
+            varsList.addEventListener('dragend', () => { removeGuide(); dragged = null; });
+            varsList.addEventListener('click', e => {
+                if (kind.value !== 'formula' || mode !== 'visual') return;
+                const target = /** @type {HTMLElement | null} */ (e.target);
+                const chipEl = /** @type {HTMLElement | null} */ (target?.closest('[data-chip-key]') || null);
+                if (!chipEl || !chipEl.dataset.chipKey) return;
+                add(F(chipEl.dataset.chipKey));
+            });
+        }
         palette.addEventListener('dragstart', dragStart);
         canvas.addEventListener('dragstart', dragStart);
         canvas.addEventListener('dragover', e => {
