@@ -1167,7 +1167,7 @@
                 case 'query': state.query = value; return 'palette';
                 case 'formulas': state.formulas = value; return 'canvas layer';
                 case 'colors': state.store.colors = value; return 'canvas print';
-                case 'preview': state.preview = +value; return 'canvas';
+                case 'preview': state.preview = +value; renderPalette(); return 'canvas';
                 case 'tplname': activeEntry().name = String(value).slice(0, 80) || 'Plantilla'; return 'bar';
                 case 'print':
                     if (key === 'mode') { state.printOpts.mode = value; if (value === 'custom' && !state.printOpts.ids.length) state.printOpts.ids = employees.map((e) => e.id); }
@@ -1334,7 +1334,7 @@
             print,
             'pick-all': () => { state.printOpts.ids = employees.map((e) => e.id); touch('print'); },
             'pick-none': () => { state.printOpts.ids = []; touch('print'); },
-            emp: (v) => { const n = employees.length; state.preview = (state.preview + +v + n) % n; touch('canvas layer'); },
+            emp: (v) => { const n = employees.length; state.preview = (state.preview + +v + n) % n; renderPalette(); touch('canvas layer'); },
             'add-row': () => { commit(); const t = tpl(); t.rows.push({ cells: t.columns.map((_, i) => (i === t.columns.length - 1 && i > 0 ? cN([]) : cT([]))) }); select(`A:${t.rows.length - 1}:0`); touch(EDIT); },
             'row-move': (v) => { const [r, d] = pair(v); commit(); const j = moveIn(tpl().rows, r, d); select(`A:${j}:0`); state.pop = { type: 'row', v: j }; touch(EDIT); },
             'row-dup': (v) => { const r = +v; commit(); tpl().rows.splice(r + 1, 0, clone(tpl().rows[r])); state.pop = null; touch(EDIT); },

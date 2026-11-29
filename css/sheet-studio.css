@@ -866,17 +866,28 @@ html.dark #ssVarBuilder {
 .ss-puz-diag.ok { background: var(--puz-emerald-soft); color: var(--puz-emerald-fg); border: 1px solid rgba(5, 150, 105, 0.25); }
 .ss-puz-diag.err { background: var(--puz-rose-soft); color: var(--puz-rose-fg); border: 1px solid rgba(225, 29, 72, 0.25); }
 
-/* Lenguaje visual de rompecabezas también en la paleta principal (#ssPalette) y el inspector de celdas (#ssInspector) */
+/* Lenguaje visual de rompecabezas en TODA la pantalla de Hojas:
+   paleta (#ssPalette), inspector (#ssInspector) y celdas en modo chip (.ss-cell.chipview) */
 #ssPalette .ss-chip.k-field,
 #ssPalette .ss-chip.k-bonus,
 #ssPalette .ss-chip.k-deduction,
 #ssPalette .ss-chip.k-loan,
 #ssPalette .ss-chip.k-number,
+#ssPalette .ss-chip.k-running,
 #ssInspector .ss-chips .ss-chip.k-field,
 #ssInspector .ss-chips .ss-chip.k-bonus,
 #ssInspector .ss-chips .ss-chip.k-deduction,
 #ssInspector .ss-chips .ss-chip.k-loan,
-#ssInspector .ss-chips .ss-chip.k-number {
+#ssInspector .ss-chips .ss-chip.k-number,
+#ssInspector .ss-chips .ss-chip.k-running,
+#ssInspector .ss-quick .ss-chip.k-number,
+#ssInspector .ss-quick .ss-chip.k-running,
+.ss-cell.chipview .ss-chip.k-field,
+.ss-cell.chipview .ss-chip.k-bonus,
+.ss-cell.chipview .ss-chip.k-deduction,
+.ss-cell.chipview .ss-chip.k-loan,
+.ss-cell.chipview .ss-chip.k-number,
+.ss-cell.chipview .ss-chip.k-running {
   border: 0;
   border-radius: 0;
   padding: 5px 13px;
@@ -884,7 +895,8 @@ html.dark #ssVarBuilder {
 }
 #ssPalette .ss-chip.k-op,
 #ssInspector .ss-chips .ss-chip.k-op,
-#ssInspector .ss-quick .ss-chip.k-op {
+#ssInspector .ss-quick .ss-chip.k-op,
+.ss-cell.chipview .ss-chip.k-op {
   border: 0;
   border-radius: 0;
   padding: 5px 13px;
@@ -895,13 +907,20 @@ html.dark #ssVarBuilder {
 }
 html.dark #ssPalette .ss-chip.k-op,
 html.dark #ssInspector .ss-chips .ss-chip.k-op,
-html.dark #ssInspector .ss-quick .ss-chip.k-op {
+html.dark #ssInspector .ss-quick .ss-chip.k-op,
+html.dark .ss-cell.chipview .ss-chip.k-op {
   background: linear-gradient(180deg, #475569, #334155);
   color: #f8fafc;
 }
 #ssPalette .ss-chip.k-text,
-#ssInspector .ss-chips .ss-chip.k-text {
+#ssInspector .ss-chips .ss-chip.k-text,
+#ssInspector .ss-quick .ss-chip.k-text,
+.ss-cell.chipview .ss-chip.k-text {
   border-radius: 999px;
+}
+.ss-cell.chipview .ss-chip.is-sel {
+  outline: 0;
+  filter: drop-shadow(0 0 0 #2563eb) drop-shadow(0 0 5px rgba(37, 99, 235, 0.75));
 }
 
 /* ── Mesa Pro (dot-grid, marcas de corte, cotas mm, píldora tarjetas/hoja) ── */

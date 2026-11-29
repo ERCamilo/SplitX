@@ -305,11 +305,11 @@
             </div>
 
             <!-- Inventory Panel -->
-            <div id="view-inventory" class="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                <div class="shrink-0 px-4 py-3 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-                    <span class="text-sm font-semibold text-slate-700">Inventario de Billetes</span>
+            <div id="view-inventory" class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+                <div class="shrink-0 px-4 py-3 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                    <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Inventario de Billetes</span>
                     <span id="totalInventoryDisplay"
-                        class="font-mono font-bold text-sm text-green-600 bg-green-50 px-2.5 py-0.5 rounded-full border border-green-100">RD$
+                        class="font-mono font-bold text-sm text-green-600 dark:text-emerald-300 bg-green-50 dark:bg-emerald-950/50 px-2.5 py-0.5 rounded-full border border-green-100 dark:border-emerald-800/60">RD$
                         0</span>
                 </div>
 
@@ -322,8 +322,8 @@
 
             <!-- Bank Panel -->
             <div id="view-bank"
-                class="hidden bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                <div class="shrink-0 px-4 py-3 bg-blue-50 border-b border-blue-100">
+                class="hidden bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+                <div class="shrink-0 px-4 py-3 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-100 dark:border-blue-900/60">
                     <div class="text-sm font-semibold text-blue-900 dark:text-blue-200">Plan de Retiro Bancario</div>
                     <div class="text-xs text-blue-500 dark:text-blue-300 mt-0.5">Solo para empleados <strong>pendientes de pago</strong>
                     </div>
@@ -331,7 +331,7 @@
 
                 <div class="caja-scroll-body overflow-y-auto">
                     <table class="w-full text-sm text-left">
-                        <thead class="text-xs text-slate-500 uppercase bg-slate-50 sticky top-0">
+                        <thead class="text-xs text-slate-500 dark:text-slate-400 uppercase bg-slate-50 dark:bg-slate-950/80 sticky top-0">
                             <tr>
                                 <th class="px-4 py-2.5">Billete</th>
                                 <th class="px-2 py-2.5 text-center">Ideal</th>
@@ -422,7 +422,7 @@
         <div class="mobile-panel active flex-grow flex flex-col gap-3 min-w-0" id="panel-nomina">
 
             <!-- Desktop Add Employee Form -->
-            <div class="desktop-add-form bg-white rounded-xl border border-slate-200 p-4">
+            <div class="desktop-add-form bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
                 <div class="flex flex-col sm:flex-row gap-2.5">
                     <input type="text" id="empName" placeholder="Nombre del empleado" class="ring-input flex-grow">
                     <input type="number" id="empAmount" min="0" placeholder="Monto" step="0.01"
@@ -439,10 +439,10 @@
             </div>
 
             <!-- Employee List -->
-            <div class="bg-white rounded-xl border border-slate-200 flex-grow flex flex-col" style="min-height: 400px">
+            <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex-grow flex flex-col" style="min-height: 400px">
                 <!-- Toolbar -->
                 <div
-                    class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80">
+                    class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-950/60">
                     <div class="flex items-center gap-2">
                         <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Empleados</span>
                         <span id="employeeCountBadge"
