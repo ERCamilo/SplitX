@@ -904,6 +904,165 @@ html.dark #ssInspector .ss-quick .ss-chip.k-op {
   border-radius: 999px;
 }
 
+/* ── Mesa Pro (dot-grid, marcas de corte, cotas mm, píldora tarjetas/hoja) ── */
+.ss-canvas {
+  background-image: radial-gradient(circle, rgba(148, 163, 184, 0.28) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+html.dark .ss-canvas {
+  background-image: radial-gradient(circle, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+}
+.ss-crop {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  border-color: rgba(100, 116, 139, 0.55);
+  border-style: solid;
+  border-width: 0;
+}
+.ss-crop-tl { top: -10px; left: -10px; border-right-width: 1px; border-bottom-width: 1px; }
+.ss-crop-tr { top: -10px; right: -10px; border-left-width: 1px; border-bottom-width: 1px; }
+.ss-crop-bl { bottom: -10px; left: -10px; border-right-width: 1px; border-top-width: 1px; }
+.ss-crop-br { bottom: -10px; right: -10px; border-left-width: 1px; border-top-width: 1px; }
+
+.ss-dim-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--fg, #334155);
+}
+.ss-dim-tag {
+  position: absolute;
+  font: 700 10px/1 'JetBrains Mono', ui-monospace, monospace;
+  color: #64748b;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  padding: 2px 6px;
+  border-radius: 999px;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.ss-dim-w { bottom: -24px; left: 50%; transform: translateX(-50%); }
+.ss-dim-h { right: -56px; top: 50%; transform: translateY(-50%); }
+
+/* Paleta izquierda enriquecida: ◀ Nombre ▶ [valor] + badge en uso + toggle */
+.ss-pal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ss-pal-toolbar .ss-search { flex: 1; min-width: 0; }
+.ss-pal-val-btn {
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: var(--surface, #fff);
+  color: var(--fg, #334155);
+  border-radius: 8px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ss-pal-val-btn:hover { border-color: #2563eb; color: #2563eb; }
+#ssPalette .ss-pal-item {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+#ssPalette .ss-pal-live {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px 0 10px;
+  margin-left: -7px;
+  border: 1px solid var(--border-strong, #cbd5e1);
+  border-left: 0;
+  border-radius: 0 7px 7px 0;
+  background: var(--surface-2, #f8fafc);
+  color: var(--fg, #1e293b);
+  font: 700 10.5px/1 'JetBrains Mono', ui-monospace, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 96px;
+  transition: max-width 180ms ease, padding 180ms ease, opacity 140ms ease;
+}
+#ssPalette.hide-pal-vals .ss-pal-live {
+  max-width: 0;
+  padding: 0;
+  opacity: 0;
+  border-color: transparent;
+}
+#ssPalette .ss-pal-used {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+  margin-left: 4px;
+  flex: none;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
+
+/* Modal de Variables en 2 columnas (desktop) */
+.ss-vars-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.35fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 10px;
+}
+.ss-vars-col-list {
+  border-right: 1px solid var(--border, #e2e8f0);
+  padding-right: 14px;
+}
+@media (max-width: 760px) {
+  .ss-vars-grid { grid-template-columns: 1fr; }
+  .ss-vars-col-list { border-right: 0; border-bottom: 1px solid var(--border, #e2e8f0); padding-right: 0; padding-bottom: 10px; }
+}
+
+/* Ranura interactiva "espera )" en SplitXFormulaBuilder */
+#ssVarFormulaCanvas .ss-close-paren-slot {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 11px 0 14px;
+  margin-left: -6px;
+  border: 1.5px dashed #64748b;
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--puz-strong);
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 0 8px 8px 0;
+  cursor: pointer;
+  clip-path: polygon(8px 0%, 100% 0%, 100% 100%, 8px 100%, 0% 50%);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#ssVarFormulaCanvas .ss-close-paren-slot:hover { background: #475569; color: #fff; border-style: solid; }
+
+/* Rolling counter compacto dentro del inspector de Tarjeta */
+.ss-card-rc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ss-card-rc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #64748b);
+}
+
 @media (prefers-reduced-motion:reduce) {
   .ss *, .ss *::before, .ss *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }

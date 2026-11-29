@@ -72,7 +72,7 @@
         const state = {
             store: migrateStore(null), sheet: 'A', formulas: false, preview: 0, sel: null, pop: null, drawer: null,
             printing: false, printOpts: { mode: 'all', ids: [], copies: 1 }, folded: {}, query: '', open: Object.assign({}, DEFAULT_OPEN), confirmDelete: false,
-            variableEdit: null, variableDeleteConfirm: null
+            variableEdit: null, variableDeleteConfirm: null, hidePalVals: false
         };
         const histories = new Map();
         let employees = []; let engine; let fieldSet; let palette = []; let drag = null; let rz = false; let bound = false;
@@ -426,19 +426,47 @@
               <div class="ss-grow"></div><span class="ss-kbd">Ctrl+Z deshacer · Supr quita el chip seleccionado · Esc cierra</span>`;
         };
 
+        const usedFieldKeys = () => {
+            const keys = new Set();
+            const t = tpl();
+            const collect = (cell) => (cell?.chips || []).forEach((ch) => { if (ch.kind === 'field' && ch.key) keys.add(ch.key); });
+            if (state.sheet === 'A') (t.rows || []).forEach((row) => (row.cells || []).forEach(collect));
+            else {
+                (t.title || []).forEach(collect);
+                (t.columns || []).forEach((col) => collect(col.cell));
+            }
+            return keys;
+        };
+        const samplePaletteVal = (item) => {
+            if (!employees.length || item.chip?.kind !== 'field' || !item.chip.key) return '';
+            const f = fieldDef(item.chip.key);
+            if (!f || f.type !== 'number' || typeof f.get !== 'function') return '';
+            const rec = employees[Math.min(state.preview, employees.length - 1)];
+            if (!rec) return '';
+            try {
+                const n = Number(f.get(rec, { index: Math.min(state.preview, employees.length - 1) }));
+                return Number.isFinite(n) ? fmt(n) : '';
+            } catch (_) { return ''; }
+        };
         const renderPalette = () => {
             const el = $('#ssPalette');
             if (!el) return;
             const q = state.query;
+            const used = usedFieldKeys();
             const groups = [];
             const add = (name, item, i) => {
                 let g = groups.find((x) => x.name === name);
                 if (!g) groups.push((g = { name, items: [] }));
-                g.items.push(`<span class="ss-chip ${chipClass(item.chip)}" draggable="true" tabindex="0" role="button" data-pi="${i}" title="Arrástralo a la tarjeta o tócalo para agregarlo a la celda seleccionada">${esc(item.label)}</span>`);
+                const liveVal = samplePaletteVal(item);
+                const isUsed = item.chip?.kind === 'field' && used.has(item.chip.key);
+                g.items.push(`<span class="ss-pal-item"><span class="ss-chip ${chipClass(item.chip)}" draggable="true" tabindex="0" role="button" data-pi="${i}" title="Arrástralo a la tarjeta o tócalo para agregarlo a la celda seleccionada">${esc(item.label)}${isUsed ? '<span class="ss-pal-used" title="En uso en esta plantilla"></span>' : ''}</span>${liveVal ? `<span class="ss-pal-live">${esc(liveVal)}</span>` : ''}</span>`);
             };
             if (!q) state.store.recent.forEach((sig) => { const i = palette.findIndex((p) => p.sig === sig); if (i >= 0) add('Usados recientemente', palette[i], i); });
             palette.forEach((p, i) => { if (paletteMatches(p.label, q)) add(p.group, p, i); });
-            el.innerHTML = `<button type="button" class="ss-btn primary" id="ssVarsBtn" data-act="vars-open" style="width:100%">+ Variables propias (${state.store.variables.length})</button><div class="ss-search"><input id="ssSearch" class="ss-inp" type="search" placeholder="Buscar chip…" value="${esc(q)}" data-bind="query" aria-label="Buscar chip"></div>
+            el.classList.toggle('hide-pal-vals', !!state.hidePalVals);
+            el.innerHTML = `<button type="button" class="ss-btn primary" id="ssVarsBtn" data-act="vars-open" style="width:100%">+ Variables propias (${state.store.variables.length})</button>
+              <div class="ss-pal-toolbar"><div class="ss-search"><input id="ssSearch" class="ss-inp" type="search" placeholder="Buscar chip…" value="${esc(q)}" data-bind="query" aria-label="Buscar chip"></div>
+              <button type="button" class="ss-pal-val-btn" data-act="toggle-pal-vals" title="${state.hidePalVals ? 'Mostrar valores en vivo' : 'Ocultar valores en vivo'}">${state.hidePalVals ? 'Ver $' : 'Ocultar $'}</button></div>
               ${groups.length ? groups.map((g) => `<details class="ss-group" data-group="${esc(g.name)}" ${q || state.open[g.name] ? 'open' : ''}>
                 <summary>${esc(g.name)} <span class="count">${g.items.length}</span></summary><div class="ss-chips">${g.items.join('')}</div></details>`).join('')
                     : '<p class="ss-hint">Ningún chip coincide.</p>'}
@@ -459,37 +487,44 @@
             const options = employees.filter(e => employeeVarId(e)).map(e =>
                 `<option value="${esc(employeeVarId(e))}">${esc(e.employeeNumber || e.name)} · ${esc(e.name)}</option>`).join('');
             host.innerHTML = `<div style="position:fixed;inset:0;z-index:85;background:rgba(15,23,42,.62);display:flex;justify-content:center;align-items:center;padding:16px">
-              <section role="dialog" aria-modal="true" aria-label="Variables personalizadas" style="background:var(--surface,#fff);color:var(--fg,#1e293b);width:min(620px,100%);max-height:92vh;overflow:auto;border-radius:15px;border:1px solid var(--border,#ddd);padding:18px;box-shadow:0 12px 36px #0003">
+              <section role="dialog" aria-modal="true" aria-label="Variables personalizadas" style="background:var(--surface,#fff);color:var(--fg,#1e293b);width:min(880px,100%);max-height:92vh;overflow:auto;border-radius:15px;border:1px solid var(--border,#ddd);padding:18px;box-shadow:0 12px 36px #0003">
                 <div class="ss-row-btns"><h2 style="font-size:18px;margin:0">Variables propias para impresión</h2><div class="ss-grow"></div><button class="ss-btn" data-act="vars-close" type="button">Cerrar ✕</button></div>
                 <p class="ss-hint">Úsalas en sobres y hojas de firmas. No modifican los importes originales de SA. Puedes combinarlas con campos importados en fórmulas.</p>
-                <div id="ssVarsList" style="display:flex;flex-direction:column;gap:5px;margin:12px 0;max-height:180px;overflow:auto">
-                  ${state.store.variables.length ? state.store.variables.map(v =>
-                `<div class="ss-row-btns" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:5px 0">
-                      <span><strong>${esc(v.label)}</strong> <small>(${esc(v.id)}) · ${v.kind === 'formula' ? 'Cálculo' : 'Valor fijo'}${Object.keys(v.overrides || {}).length ? ' · ' + Object.keys(v.overrides).length + ' excepciones' : ''}</small></span>
-                      <span><button class="ss-btn sm" data-act="vars-edit" data-v="${esc(v.id)}" type="button">Editar</button>
-                      <button class="ss-btn sm ${state.variableDeleteConfirm === v.id ? 'danger' : ''}" data-act="vars-delete" data-v="${esc(v.id)}" type="button">${state.variableDeleteConfirm === v.id ? 'Confirmar' : 'Eliminar'}</button></span>
-                    </div>`).join('') : '<p class="ss-hint">Todavía no hay variables creadas.</p>'}
-                </div>
-                <h3 style="margin:12px 0 8px;font-size:14px">${current ? 'Editar variable' : 'Crear variable'}</h3>
-                <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
-                  <label>ID<input id="ssVarId" class="ss-inp" placeholder="transporte" maxlength="32" value="${esc(current?.id || '')}" ${current ? 'readonly' : ''}></label>
-                  <label>Nombre<input id="ssVarLabel" class="ss-inp" maxlength="60" placeholder="Transporte" value="${esc(current?.label || '')}"></label>
-                  <label>Tipo<select id="ssVarKind" class="ss-inp"><option value="fixed" ${current?.kind !== 'formula' ? 'selected' : ''}>Número</option><option value="formula" ${current?.kind === 'formula' ? 'selected' : ''}>Fórmula</option></select></label>
-                  <label id="ssVarFixedValueWrap">Valor general<input id="ssVarValue" type="number" step="any" class="ss-inp" value="${current?.kind === 'fixed' ? esc(current.value) : '0'}"></label>
-                </div>
-                <label style="display:block;margin-top:8px">Fórmula (si seleccionas «Fórmula»)<input id="ssVarFormula" class="ss-inp" style="width:100%" maxlength="180" placeholder="gross * 5% + transporte" value="${esc(current?.formula || '')}"></label>
-                <p id="ssVarFormulaHint" class="ss-hint">Campos disponibles: gross (bruto), days (días), dailyRate (tarifa), bonuses y cualquier variable propia por su ID. Operadores: + − × ÷ ( ) y %.</p>
-                <div id="ssVarOverridesWrap">
-                <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px">
-                  <label>Empleado (excepción opcional)<select id="ssVarEmployee" class="ss-inp"><option value="">Valor general</option>${options}</select></label>
-                  <label>Valor para ese empleado<input id="ssVarOverride" type="number" step="any" class="ss-inp" placeholder="Sin excepción"></label>
-                </div>
-                <p class="ss-hint">Las excepciones se aplican a variables de tipo Número y se asocian al número del empleado (o ID local si no tiene número).</p>
-                </div>
-                <p id="ssVarsMsg" role="alert" style="color:var(--err,#b91c1c);font-size:12px;min-height:18px;margin:8px 0"></p>
-                <div class="ss-row-btns" style="justify-content:flex-end">
-                  ${current ? '<button class="ss-btn" data-act="vars-new" type="button">Nueva variable</button>' : ''}
-                  <button class="ss-btn primary" data-act="vars-save" type="button">${current ? 'Guardar cambios' : 'Crear variable'}</button>
+                <div class="ss-vars-grid">
+                  <div class="ss-vars-col-list">
+                    <h3 style="margin:0 0 8px;font-size:13px;color:var(--muted,#64748b)">Guardadas (${state.store.variables.length})</h3>
+                    <div id="ssVarsList" style="display:flex;flex-direction:column;gap:5px;max-height:360px;overflow:auto">
+                      ${state.store.variables.length ? state.store.variables.map(v =>
+                    `<div class="ss-row-btns" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:6px 0">
+                          <span style="min-width:0"><strong>${esc(v.label)}</strong><br><small style="color:var(--muted,#64748b)">(${esc(v.id)}) · ${v.kind === 'formula' ? 'Fórmula' : 'Número'}${Object.keys(v.overrides || {}).length ? ' · ' + Object.keys(v.overrides).length + ' exc.' : ''}</small></span>
+                          <span style="flex:none"><button class="ss-btn sm" data-act="vars-edit" data-v="${esc(v.id)}" type="button">Editar</button>
+                          <button class="ss-btn sm ${state.variableDeleteConfirm === v.id ? 'danger' : ''}" data-act="vars-delete" data-v="${esc(v.id)}" type="button">${state.variableDeleteConfirm === v.id ? 'Confirmar' : 'Eliminar'}</button></span>
+                        </div>`).join('') : '<p class="ss-hint">Todavía no hay variables creadas.</p>'}
+                    </div>
+                  </div>
+                  <div class="ss-vars-col-form">
+                    <h3 style="margin:0 0 8px;font-size:14px">${current ? 'Editar variable' : 'Crear variable'}</h3>
+                    <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
+                      <label>ID<input id="ssVarId" class="ss-inp" placeholder="transporte" maxlength="32" value="${esc(current?.id || '')}" ${current ? 'readonly' : ''}></label>
+                      <label>Nombre<input id="ssVarLabel" class="ss-inp" maxlength="60" placeholder="Transporte" value="${esc(current?.label || '')}"></label>
+                      <label>Tipo<select id="ssVarKind" class="ss-inp"><option value="fixed" ${current?.kind !== 'formula' ? 'selected' : ''}>Número</option><option value="formula" ${current?.kind === 'formula' ? 'selected' : ''}>Fórmula</option></select></label>
+                      <label id="ssVarFixedValueWrap">Valor general<input id="ssVarValue" type="number" step="any" class="ss-inp" value="${current?.kind === 'fixed' ? esc(current.value) : '0'}"></label>
+                    </div>
+                    <label style="display:block;margin-top:8px">Fórmula (si seleccionas «Fórmula»)<input id="ssVarFormula" class="ss-inp" style="width:100%" maxlength="180" placeholder="gross * 5% + transporte" value="${esc(current?.formula || '')}"></label>
+                    <p id="ssVarFormulaHint" class="ss-hint">Campos disponibles: gross (bruto), days (días), dailyRate (tarifa), bonuses y cualquier variable propia por su ID. Operadores: + − × ÷ ( ) y %.</p>
+                    <div id="ssVarOverridesWrap">
+                    <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px">
+                      <label>Empleado (excepción opcional)<select id="ssVarEmployee" class="ss-inp"><option value="">Valor general</option>${options}</select></label>
+                      <label>Valor para ese empleado<input id="ssVarOverride" type="number" step="any" class="ss-inp" placeholder="Sin excepción"></label>
+                    </div>
+                    <p class="ss-hint">Las excepciones se aplican a variables de tipo Número y se asocian al número del empleado (o ID local si no tiene número).</p>
+                    </div>
+                    <p id="ssVarsMsg" role="alert" style="color:var(--err,#b91c1c);font-size:12px;min-height:18px;margin:8px 0"></p>
+                    <div class="ss-row-btns" style="justify-content:flex-end">
+                      ${current ? '<button class="ss-btn" data-act="vars-new" type="button">Nueva variable</button>' : ''}
+                      <button class="ss-btn primary" data-act="vars-save" type="button">${current ? 'Guardar cambios' : 'Crear variable'}</button>
+                    </div>
+                  </div>
                 </div>
               </section></div>`;
             formulaBuilder = FB.mount({
@@ -618,6 +653,12 @@
                       ${rulerHTML(t.columns, k)}
                       ${rows}<div class="ss-insert" data-insert="${t.rows.length}" style="height:${0.6 * k}px"></div>
                       ${state.formulas ? '' : `
+                        <span class="ss-crop ss-crop-tl" aria-hidden="true"></span>
+                        <span class="ss-crop ss-crop-tr" aria-hidden="true"></span>
+                        <span class="ss-crop ss-crop-bl" aria-hidden="true"></span>
+                        <span class="ss-crop ss-crop-br" aria-hidden="true"></span>
+                        <span class="ss-dim-tag ss-dim-w" aria-hidden="true">${Math.round(lay.cardWidth)} mm</span>
+                        <span class="ss-dim-tag ss-dim-h" style="top:${(lay.cardHeight * k) / 2}px" aria-hidden="true">${Math.round(lay.cardHeight)} mm</span>
                         <div class="ss-limit" style="top:${lay.cardHeight * k}px"><span>límite de la tarjeta</span></div>
                         <span class="ss-card-rz ss-card-rz-e" data-resize="card-w" title="Arrastra para cambiar el ancho (${Math.round(lay.cardWidth)} mm)" aria-label="Cambiar ancho de tarjeta"></span>
                         <span class="ss-card-rz ss-card-rz-s" data-resize="card-h" style="top:${lay.cardHeight * k - 5}px" title="Arrastra para cambiar el alto (${Math.round(lay.cardHeight)} mm)" aria-label="Cambiar alto de tarjeta"></span>
@@ -633,7 +674,8 @@
                 if (info) {
                     const one = cardTotals(engine, t, [{ record: rec, ctx }], netOf);
                     const check = !one ? '' : one[0].ok ? ' · ✓ cuadra con SplitX' : ` · ⚠ tarjeta ${fmt(one[0].card)} · SplitX ${fmt(one[0].net)}`;
-                    info.textContent = `Tarjeta de ${Math.round(lay.cardWidth)} × ${Math.round(lay.cardHeight)} mm${check}`;
+                    const perPage = lay.perPage || (lay.cols * lay.rows) || 1;
+                    info.innerHTML = `<span class="ss-dim-pill">${perPage} tarjetas/hoja</span> <span>${Math.round(lay.cardWidth)} × ${Math.round(lay.cardHeight)} mm${esc(check)}</span>`;
                     info.classList.toggle('ss-bad', !!one && !one[0].ok);
                 }
                 requestAnimationFrame(() => {
@@ -682,6 +724,10 @@
         };
 
         const cardSection = () => `<div class="ss-sec"><h3 class="ss-lbl">Tarjeta</h3>
+            <div class="ss-card-rc-grid">
+              <div class="ss-card-rc-item"><span>Ancho (mm)</span><div id="ssCardWidthRC"></div></div>
+              <div class="ss-card-rc-item"><span>Alto (mm)</span><div id="ssCardHeightRC"></div></div>
+            </div>
             <div class="ss-field">Columnas ${segHTML('card.cols', tpl().columns.length, [[1, '1'], [2, '2'], [3, '3']])}</div>
             <div class="ss-grid2">${tpl().columns.map((w, i) => `<label class="ss-field">Ancho col. ${i + 1}<input id="ssColW${i}" class="ss-inp ss-num" type="number" min="0.2" max="10" step="0.1" data-bind="card.w${i}" data-type="number" value="${esc(w)}"></label>`).join('')}</div></div>`;
 
@@ -739,8 +785,57 @@
                 h.parentElement.classList.toggle('collapsed', closed);
             });
         };
+        let cardDimRCs = [];
+        const mountCardDimCounters = () => {
+            cardDimRCs.forEach((rc) => rc.destroy());
+            cardDimRCs = [];
+            const RC = typeof globalThis !== 'undefined' ? globalThis.SplitXRollingCounter : null;
+            if (state.sheet !== 'A' || !RC) return;
+            const wHost = $('#ssCardWidthRC');
+            const hHost = $('#ssCardHeightRC');
+            if (!wHost && !hHost) return;
+            const t = tpl();
+            const lay = SB.computeLayout(t.layout);
+            if (wHost) {
+                cardDimRCs.push(RC.create(wHost, {
+                    value: Math.round(lay.cardWidth),
+                    min: 30,
+                    max: 260,
+                    step: 1,
+                    size: 'sm',
+                    label: 'Ancho de tarjeta en milímetros',
+                    minusLabel: 'Reducir ancho de tarjeta',
+                    plusLabel: 'Aumentar ancho de tarjeta',
+                    onChange: (val) => {
+                        t.layout.cardWidth = val;
+                        save();
+                        renderCanvas();
+                        renderPageBar();
+                    }
+                }));
+            }
+            if (hHost) {
+                cardDimRCs.push(RC.create(hHost, {
+                    value: Math.round(lay.cardHeight),
+                    min: 20,
+                    max: 240,
+                    step: 1,
+                    size: 'sm',
+                    label: 'Alto de tarjeta en milímetros',
+                    minusLabel: 'Reducir alto de tarjeta',
+                    plusLabel: 'Aumentar alto de tarjeta',
+                    onChange: (val) => {
+                        t.layout.cardHeight = val;
+                        save();
+                        renderCanvas();
+                        renderPageBar();
+                    }
+                }));
+            }
+        };
         const renderInspector = () => {
             renderInspectorBody();
+            mountCardDimCounters();
             foldSections($('#ssInspector'));
         };
         const renderInspectorBody = () => {
@@ -1185,6 +1280,7 @@
                 state.variableEdit = null;
                 renderVariablesDialog();
             },
+            'toggle-pal-vals': () => { state.hidePalVals = !state.hidePalVals; renderPalette(); },
             'vars-open': () => { state.variableEdit = null; state.variableDeleteConfirm = null; renderVariablesDialog(); },
             'documents': () => { if (typeof opts.onOpenDocuments === 'function') opts.onOpenDocuments(); },
             'vars-close': () => closeVariablesDialog(),

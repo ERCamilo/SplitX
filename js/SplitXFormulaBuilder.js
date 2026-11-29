@@ -450,6 +450,17 @@
                 setOpenClash(-1);
                 updateSlotListDOM(true);
                 const wrap = activeSlotWrap();
+                const menu = /** @type {HTMLElement | null} */ (wrap ? wrap.querySelector('.ss-slot-menu') : null);
+                if (wrap && menu) {
+                    menu.style.left = '0';
+                    menu.style.right = 'auto';
+                    const cRect = canvas.getBoundingClientRect();
+                    const wRect = wrap.getBoundingClientRect();
+                    if (wRect.left + 218 > cRect.right) {
+                        menu.style.left = 'auto';
+                        menu.style.right = '0';
+                    }
+                }
                 const inp = /** @type {HTMLInputElement | null} */ (wrap ? wrap.querySelector('[data-slot-search]') : null);
                 if (inp) setTimeout(() => inp.focus(), 50);
             }
@@ -525,6 +536,8 @@
             });
             if (info.needsEndVal) {
                 out += buildSlotMarkup('end');
+            } else if (info.unclosedParens > 0) {
+                out += '<button type="button" class="ss-close-paren-slot" data-close-paren title="Cerrar paréntesis abierto">espera )</button>';
             }
             out += '<input id="ssVarInlineInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Escribe números u operadores para crear chips" placeholder="' +
               (chips.length ? '5, +, −, *, /, %, #' : 'Escribe 5, +, -, (, %, #') +
@@ -769,6 +782,8 @@
                 setOpenClash(openClashIdx === idx ? -1 : idx);
                 return;
             }
+            const closeParenBtn = /** @type {HTMLElement | null} */ (target?.closest('[data-close-paren]') || null);
+            if (closeParenBtn) { add(P(')')); return; }
             const slotToggle = /** @type {HTMLElement | null} */ (target?.closest('[data-slot-toggle]') || null);
             if (slotToggle) {
                 const pos = slotToggle.dataset.slotToggle === 'start' ? 'start' : 'end';
@@ -825,6 +840,29 @@
             e.preventDefault();
             rollSlotWheel(slotOffset + (e.deltaY > 0 ? 1 : -1));
         }, { passive: false });
+
+        // Arrastre táctil vertical en la rueda de opciones
+        /** @type {{ y: number, acc: number } | null} */
+        let wheelDrag = null;
+        canvas.addEventListener('pointerdown', e => {
+            const target = /** @type {HTMLElement | null} */ (e.target);
+            if (!slotMenuOpen || !target?.closest('.ss-slot-wheel')) return;
+            wheelDrag = { y: e.clientY, acc: 0 };
+        });
+        canvas.addEventListener('pointermove', e => {
+            if (!wheelDrag) return;
+            const dy = wheelDrag.y - e.clientY;
+            wheelDrag.y = e.clientY;
+            wheelDrag.acc += dy;
+            const steps = wheelDrag.acc > 0 ? Math.floor(wheelDrag.acc / 26) : Math.ceil(wheelDrag.acc / 26);
+            if (steps) {
+                wheelDrag.acc -= steps * 26;
+                rollSlotWheel(slotOffset + steps);
+            }
+        });
+        const stopWheelDrag = () => { wheelDrag = null; };
+        canvas.addEventListener('pointerup', stopWheelDrag);
+        canvas.addEventListener('pointercancel', stopWheelDrag);
 
         canvas.addEventListener('keydown', e => {
             const target = /** @type {HTMLElement | null} */ (e.target);
