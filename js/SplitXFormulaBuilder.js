@@ -267,21 +267,28 @@
         // ── Rueda vertical flotante para "espera valor…" / "valor inicial…" ──
         const getFilteredSlotItems = () => {
             const qStr = slotQuery.trim().toLowerCase();
-            /** @type {Array<{ kind: 'field'|'number', key?: string, value?: number, percent?: boolean, label: string, color: string }>} */
-            let items = available.map(f => ({
-                kind: 'field',
-                key: f.key,
-                label: f.label,
-                color: f.key.startsWith('custom:') ? '#059669' : '#2563eb'
-            }));
+            /** @type {Array<{ kind: 'field'|'number', key?: string, value?: number, percent?: boolean, label: string, tag: string, fav: boolean, color: string }>} */
+            let items = available.map((f, idx) => {
+                const isCustom = f.key.startsWith('custom:');
+                const def = isCustom ? variables.find(v => 'custom:' + v.id === f.key) : null;
+                const tag = !isCustom ? 'SA' : (def?.kind === 'formula' ? 'fx' : 'Fija');
+                return {
+                    kind: 'field',
+                    key: f.key,
+                    label: f.label,
+                    tag,
+                    fav: idx < 3,
+                    color: isCustom ? '#059669' : '#2563eb'
+                };
+            });
             if (qStr) {
-                items = items.filter(it => it.label.toLowerCase().includes(qStr) || String(it.key || '').toLowerCase().includes(qStr));
+                items = items.filter(it => it.label.toLowerCase().includes(qStr) || String(it.key || '').toLowerCase().includes(qStr) || it.tag.toLowerCase().includes(qStr));
             }
             if (qStr && /^\d+(?:[.,]\d+)?%?$/.test(qStr)) {
                 const pct = qStr.endsWith('%');
                 const numVal = Number(qStr.replace('%', '').replace(',', '.'));
                 if (Number.isFinite(numVal)) {
-                    items.unshift({ kind: 'number', value: numVal, percent: pct, label: slotQuery.trim(), color: '#d97706' });
+                    items.unshift({ kind: 'number', value: numVal, percent: pct, label: slotQuery.trim(), tag: 'Núm', fav: false, color: '#d97706' });
                 }
             }
             return items;
@@ -364,7 +371,9 @@
                 stripEl.innerHTML = items.map((it, idx) =>
                     '<button type="button" class="ss-slot-opt" data-slot-pick="' + idx + '">' +
                     '<span class="ss-slot-dot" style="background:' + it.color + '"></span>' +
-                    '<span class="ss-slot-lbl">' + html(it.label) + '</span></button>'
+                    '<span class="ss-slot-lbl">' + html(it.label) + '</span>' +
+                    (it.fav ? '<span class="ss-slot-fav" title="Más usado">★</span>' : '') +
+                    '<span class="ss-slot-tag">' + html(it.tag) + '</span></button>'
                 ).join('');
             }
             rollSlotWheel(slotOffset, instant);
@@ -778,8 +787,18 @@
             const clashBtn = /** @type {HTMLElement | null} */ (target?.closest('[data-clash]') || null);
             if (clashBtn) {
                 const idx = Number(clashBtn.dataset.clash);
+                const morphEl = /** @type {HTMLElement | null} */ (clashBtn.closest('.ss-clash-morph'));
+                const nextIdx = openClashIdx === idx ? -1 : idx;
                 if (slotMenuOpen) setSlotMenuOpen(false);
-                setOpenClash(openClashIdx === idx ? -1 : idx);
+                if (morphEl && !isReducedMotion()) {
+                    morphEl.classList.add('is-pressed');
+                    setTimeout(() => {
+                        morphEl.classList.remove('is-pressed');
+                        setOpenClash(nextIdx);
+                    }, 65);
+                } else {
+                    setOpenClash(nextIdx);
+                }
                 return;
             }
             const closeParenBtn = /** @type {HTMLElement | null} */ (target?.closest('[data-close-paren]') || null);
@@ -815,9 +834,12 @@
                 const picked = getFilteredSlotItems()[Number(slotPick.dataset.slotPick)];
                 if (picked) {
                     const item = picked.kind === 'field' ? F(String(picked.key)) : { kind: 'number', value: picked.value, ...(picked.percent ? { percent: true } : {}) };
+                    const pos = slotTargetPos;
                     slotQuery = ''; slotOffset = 0;
                     setSlotMenuOpen(false);
-                    if (slotTargetPos === 'start') addAtStart(item); else add(item);
+                    setTimeout(() => {
+                        if (pos === 'start') addAtStart(item); else add(item);
+                    }, isReducedMotion() ? 0 : 120);
                 }
                 return;
             }
@@ -960,6 +982,12 @@
             const target = /** @type {HTMLElement | null} */ (e.target);
             if (openClashIdx !== -1 && !target?.closest('.ss-clash-morph')) setOpenClash(-1);
             if (slotMenuOpen && !target?.closest('.ss-slot-wrap')) setSlotMenuOpen(false);
+        });
+        host.addEventListener('keydown', e => {
+            if (e.key === 'Escape') {
+                if (openClashIdx !== -1) { e.stopPropagation(); setOpenClash(-1); }
+                if (slotMenuOpen) { e.stopPropagation(); setSlotMenuOpen(false); }
+            }
         });
 
         // ── Drag & Drop con hueco vivo Poka-Yoke (compatible con HTML5 dragTo y móvil) ──

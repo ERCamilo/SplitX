@@ -337,6 +337,10 @@ html.dark #ssVarBuilder {
   border-color: var(--puz-accent);
   background: var(--puz-accent-soft);
 }
+#ssVarFormulaCanvas.ss-puz-canvas.is-drag-over .ss-slot-wrap,
+#ssVarFormulaCanvas.ss-puz-canvas.is-drag-over .ss-close-paren-slot {
+  display: none;
+}
 
 /* Piezas del rompecabezas (geometría semántica en ::before para hit-testing sólido 100%) */
 #ssVarFormulaCanvas .ss-puz-piece {
@@ -503,6 +507,9 @@ html.dark #ssVarBuilder {
   justify-content: center;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   transition: background-color 180ms ease, border-color 180ms ease, border-radius 220ms cubic-bezier(.22, 1, .36, 1), box-shadow 200ms ease, width 220ms cubic-bezier(.22, 1, .36, 1), clip-path 220ms cubic-bezier(.22, 1, .36, 1), filter 200ms ease, transform 90ms ease;
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-pressed {
+  transform: translate(-50%, -50%) scale(0.91);
 }
 #ssVarFormulaCanvas .ss-clash-morph.is-open {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
@@ -736,6 +743,8 @@ html.dark #ssVarBuilder {
 #ssVarFormulaCanvas .ss-slot-opt:hover { background: var(--puz-surface-2); border-color: var(--puz-border); }
 #ssVarFormulaCanvas .ss-slot-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 #ssVarFormulaCanvas .ss-slot-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ssVarFormulaCanvas .ss-slot-fav { color: var(--puz-amber); font-size: 10px; flex: none; }
+#ssVarFormulaCanvas .ss-slot-tag { font-size: 9.5px; font-weight: 700; color: var(--puz-muted); background: var(--puz-surface-2); padding: 1px 5px; border-radius: 5px; flex: none; }
 
 /* Hueco vivo durante Drag & Drop (compacto para no provocar saltos de línea imprevistos) */
 #ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot {
@@ -806,6 +815,7 @@ html.dark #ssVarBuilder {
   font-size: 11.5px;
   font-weight: 700;
   color: #fff;
+  pointer-events: none;
   background: linear-gradient(135deg, #2563eb, #1d4ed8);
   clip-path: polygon(7px 0%, calc(100% - 7px) 0%, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0% 50%);
 }
@@ -829,6 +839,7 @@ html.dark #ssVarBuilder {
   white-space: nowrap;
   overflow: hidden;
   max-width: 110px;
+  pointer-events: none;
   transition: max-width 200ms cubic-bezier(.22, 1, .36, 1), padding 200ms ease, opacity 140ms ease;
 }
 #ssVarBuilderPalette.hide-vals .ss-puz-pal-val {
@@ -922,6 +933,10 @@ html.dark .ss-cell.chipview .ss-chip.k-op {
   outline: 0;
   filter: drop-shadow(0 0 0 #2563eb) drop-shadow(0 0 5px rgba(37, 99, 235, 0.75));
 }
+.ss-cell.chipview { gap: 2px; }
+.ss-cell.chipview .ss-chip.k-op { margin-left: -6px; margin-right: -6px; z-index: 2; }
+.ss-cell.chipview .ss-chip.k-op:first-child { margin-left: 0; }
+.ss-cell.chipview .ss-chip.k-op:last-child { margin-right: 0; }
 
 /* ── Mesa Pro (dot-grid, marcas de corte, cotas mm, píldora tarjetas/hoja) ── */
 .ss-canvas {
@@ -1033,7 +1048,7 @@ html.dark .ss-canvas {
 /* Modal de Variables en 2 columnas (desktop) + piezas arrastrables en #ssVarsList */
 .ss-vars-grid {
   display: grid;
-  grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.35fr);
+  grid-template-columns: minmax(220px, 0.72fr) minmax(480px, 1.5fr);
   gap: 16px;
   align-items: start;
   margin-top: 10px;
@@ -1062,6 +1077,7 @@ html.dark .ss-canvas {
   font-size: 11.5px;
   font-weight: 700;
   color: #fff;
+  pointer-events: none;
   background: linear-gradient(135deg, #059669, #047857);
   clip-path: polygon(7px 0%, calc(100% - 7px) 0%, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0% 50%);
 }
@@ -1078,6 +1094,7 @@ html.dark .ss-canvas {
   color: var(--fg, #1e293b);
   font: 700 10.5px/1 'JetBrains Mono', ui-monospace, monospace;
   white-space: nowrap;
+  pointer-events: none;
 }
 @media (max-width: 760px) {
   .ss-vars-grid { grid-template-columns: 1fr; }
