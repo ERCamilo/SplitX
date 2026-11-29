@@ -337,10 +337,6 @@ html.dark #ssVarBuilder {
   border-color: var(--puz-accent);
   background: var(--puz-accent-soft);
 }
-#ssVarFormulaCanvas.ss-puz-canvas.is-drag-over .ss-slot-wrap,
-#ssVarFormulaCanvas.ss-puz-canvas.is-drag-over .ss-close-paren-slot {
-  display: none;
-}
 
 /* Piezas del rompecabezas (geometría semántica en ::before para hit-testing sólido 100%) */
 #ssVarFormulaCanvas .ss-puz-piece {
@@ -746,35 +742,56 @@ html.dark #ssVarBuilder {
 #ssVarFormulaCanvas .ss-slot-fav { color: var(--puz-amber); font-size: 10px; flex: none; }
 #ssVarFormulaCanvas .ss-slot-tag { font-size: 9.5px; font-weight: 700; color: var(--puz-muted); background: var(--puz-surface-2); padding: 1px 5px; border-radius: 5px; flex: none; }
 
-/* Hueco vivo durante Drag & Drop (compacto para no provocar saltos de línea imprevistos) */
+/* Marcador de inserción Poka-Yoke durante Drag & Drop (0px de desplazamiento de vecinas para drop estable) */
 #ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
-  min-width: 24px;
-  padding: 0 6px;
-  margin: 0 2px;
-  border-radius: 8px;
-  border: 2px dashed var(--puz-accent);
-  background: var(--puz-accent-soft);
-  color: var(--puz-accent);
-  font-size: 11px;
-  font-weight: 800;
+  flex: 0 0 4px;
+  width: 4px;
+  height: 34px;
+  margin: 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--puz-accent);
+  box-shadow: 0 0 0 3px var(--puz-accent-soft);
+  color: transparent;
+  font-size: 0;
+  z-index: 12;
   pointer-events: none;
-  animation: ssDropSlotIn 140ms cubic-bezier(.22, 1, .36, 1);
+}
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot::after {
+  content: attr(data-badge);
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: var(--puz-accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
 }
 #ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-fit {
-  border-color: var(--puz-emerald);
-  background: var(--puz-emerald-soft);
-  color: var(--puz-emerald-fg);
+  background: var(--puz-emerald);
+  box-shadow: 0 0 0 3px var(--puz-emerald-soft);
+}
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-fit::after {
+  background: var(--puz-emerald);
 }
 #ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-clash {
-  border-color: var(--puz-rose);
-  background: var(--puz-rose-soft);
-  color: var(--puz-rose-fg);
+  background: var(--puz-rose);
+  box-shadow: 0 0 0 3px var(--puz-rose-soft);
 }
-@keyframes ssDropSlotIn { from { min-width: 0; padding: 0; opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-clash::after {
+  background: var(--puz-rose);
+}
 
 /* Paleta de variables con forma ◀ Variable ▶ [valor actual] + toggle ocultar valores */
 .ss-puz-pal-head {

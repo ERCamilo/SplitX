@@ -1033,7 +1033,7 @@
             guide.className = 'ss-puz-drop-slot ' + (fits ? 'is-fit' : 'is-clash');
             guide.setAttribute('aria-hidden', 'true');
             guide.title = fits ? 'Encaja aquí' : 'Generará un choque aquí';
-            guide.textContent = fits ? '✓' : '!';
+            guide.dataset.badge = fits ? 'encaja ✓' : 'choque !';
             const wraps = canvas.querySelectorAll('.ss-puz-token-wrap');
             canvas.insertBefore(guide, wraps[slot] || canvas.querySelector('#ssVarInlineInput'));
         };
