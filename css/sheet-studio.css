@@ -270,6 +270,578 @@ html.dark .ss-paper .ss-colstrip.over { color:#0f172a; background:#eff6ff; borde
   .ss-stage { padding:22px 34px 8px 34px; max-width:100%; overflow-x:auto; }
   .ss-desk { padding:10px; }
 }
+
+/* ── Rompecabezas Semántico (Poka-Yoke Visual) en #ssVarBuilder ── */
+#ssVarBuilder {
+  --puz-surface: #ffffff;
+  --puz-surface-2: #f8fafc;
+  --puz-border: #e2e8f0;
+  --puz-border-strong: #cbd5e1;
+  --puz-strong: #0f172a;
+  --puz-muted: #64748b;
+  --puz-accent: #2563eb;
+  --puz-accent-soft: #eff6ff;
+  --puz-emerald: #059669;
+  --puz-emerald-soft: #ecfdf5;
+  --puz-emerald-fg: #065f46;
+  --puz-rose: #e11d48;
+  --puz-rose-soft: #fff1f2;
+  --puz-rose-fg: #9f1239;
+  --puz-amber: #d97706;
+  --puz-amber-soft: #fffbeb;
+  --puz-amber-fg: #92400e;
+  --puz-op-bg: linear-gradient(180deg, #e2e8f0, #cbd5e1);
+  --puz-op-fg: #0f172a;
+}
+html.dark #ssVarBuilder {
+  --puz-surface: #0f172a;
+  --puz-surface-2: #111c33;
+  --puz-border: #1e293b;
+  --puz-border-strong: #334155;
+  --puz-strong: #f8fafc;
+  --puz-muted: #94a3b8;
+  --puz-accent: #3b82f6;
+  --puz-accent-soft: #172554;
+  --puz-emerald: #34d399;
+  --puz-emerald-soft: #052e16;
+  --puz-emerald-fg: #a7f3d0;
+  --puz-rose: #fb7185;
+  --puz-rose-soft: #4c0519;
+  --puz-rose-fg: #fecdd3;
+  --puz-amber: #fbbf24;
+  --puz-amber-soft: #451a03;
+  --puz-amber-fg: #fde68a;
+  --puz-op-bg: linear-gradient(180deg, #475569, #334155);
+  --puz-op-fg: #f8fafc;
+}
+
+#ssVarFormulaCanvas.ss-puz-canvas {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 10px;
+  column-gap: 0;
+  min-height: 54px;
+  padding: 12px 10px;
+  border: 1.5px dashed var(--puz-border-strong);
+  border-radius: 12px;
+  background: var(--puz-surface-2);
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: visible;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+#ssVarFormulaCanvas.ss-puz-canvas.is-drag-over {
+  border-color: var(--puz-accent);
+  background: var(--puz-accent-soft);
+}
+
+/* Piezas del rompecabezas (geometría semántica) */
+#ssVarFormulaCanvas .ss-puz-piece {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  border: 0;
+  border-radius: 0;
+  cursor: grab;
+  user-select: none;
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.18));
+  transition: transform 140ms cubic-bezier(.22, 1, .36, 1), margin 200ms cubic-bezier(.22, 1, .36, 1), filter 140ms ease;
+}
+#ssVarFormulaCanvas .ss-puz-piece:hover {
+  transform: translateY(-1.5px);
+  z-index: 4;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.24));
+}
+#ssVarFormulaCanvas .ss-puz-piece:active { cursor: grabbing; }
+#ssVarFormulaCanvas .ss-puz-piece.is-selected {
+  z-index: 6;
+  filter: drop-shadow(0 0 0 #2563eb) drop-shadow(0 0 6px rgba(37, 99, 235, 0.65));
+}
+#ssVarFormulaCanvas .ss-puz-piece.is-bad {
+  filter: drop-shadow(0 0 0 #e11d48) drop-shadow(0 0 6px rgba(225, 29, 72, 0.6));
+}
+#ssVarFormulaCanvas .ss-puz-piece.is-new { animation: ssPuzPop 180ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+#ssVarFormulaCanvas .ss-puz-piece.is-dropped { animation: ssPuzSettle 210ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes ssPuzPop { from { transform: translateX(6px) scale(.93); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ssPuzSettle { 0% { transform: scale(1.09); } 100% { transform: scale(1); } }
+
+/* Valor ◀ ▶ */
+#ssVarFormulaCanvas .ss-puz-piece.k-field,
+#ssVarFormulaCanvas .ss-puz-piece.k-number {
+  padding: 0 16px;
+  clip-path: polygon(8px 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0% 50%);
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-field { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+#ssVarFormulaCanvas .ss-puz-piece.k-field.is-custom { background: linear-gradient(135deg, #059669, #047857); }
+#ssVarFormulaCanvas .ss-puz-piece.k-number { background: linear-gradient(135deg, #d97706, #b45309); }
+
+/* Operador binario ▷ op ◁ (neutro de alto contraste) */
+#ssVarFormulaCanvas .ss-puz-piece.k-op {
+  min-width: 44px;
+  padding: 0 16px;
+  background: var(--puz-op-bg);
+  color: var(--puz-op-fg);
+  font-size: 14px;
+  font-weight: 800;
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%, 8px 50%);
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-op.is-unary {
+  padding: 0 15px 0 11px;
+  border-radius: 7px 0 0 7px;
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%);
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-lparen {
+  padding: 0 14px 0 11px;
+  background: linear-gradient(135deg, #475569, #334155);
+  color: #fff;
+  border-radius: 7px 0 0 7px;
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%);
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-rparen {
+  padding: 0 14px;
+  background: linear-gradient(135deg, #475569, #334155);
+  color: #fff;
+  clip-path: polygon(0% 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 0% 100%, 8px 50%);
+}
+#ssVarFormulaCanvas .ss-puz-piece.fit-left { margin-left: -8px; }
+#ssVarFormulaCanvas .ss-puz-piece.clash-left { margin-left: 3px; }
+
+/* Botón eliminar en pieza seleccionada (fuera del clip-path gracias al wrapper) */
+#ssVarFormulaCanvas .ss-puz-token-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+#ssVarFormulaCanvas .ss-puz-rm-btn {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #fff;
+  border: 2px solid var(--puz-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 8;
+  padding: 0;
+}
+
+/* Choque interactivo: círculo gris con /!\ rojo + menú flotante vertical (0px layout shift) */
+#ssVarFormulaCanvas .ss-clash-gap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 34px;
+  margin: 0 4px;
+  flex: none;
+  z-index: 5;
+  transition: width 210ms cubic-bezier(.22, 1, .36, 1), margin 210ms cubic-bezier(.22, 1, .36, 1);
+}
+#ssVarFormulaCanvas .ss-clash-gap.is-front { z-index: 40; }
+#ssVarFormulaCanvas .ss-clash-gap.is-snapping { width: 28px; margin: 0; }
+#ssVarFormulaCanvas .ss-clash-gap.is-snapping + .ss-puz-token-wrap .ss-puz-piece.clash-left { margin-left: 0; }
+
+#ssVarFormulaCanvas .ss-clash-morph {
+  --w: 30px;
+  --h: 30px;
+  --say: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--w);
+  height: var(--h);
+  border-radius: 999px;
+  border: 1.5px solid var(--puz-border-strong);
+  background: var(--puz-surface);
+  color: var(--puz-rose);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: background-color 180ms ease, border-color 180ms ease, border-radius 220ms cubic-bezier(.22, 1, .36, 1), box-shadow 200ms ease, width 220ms cubic-bezier(.22, 1, .36, 1), clip-path 220ms cubic-bezier(.22, 1, .36, 1), filter 200ms ease, transform 90ms ease;
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-open {
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-committing {
+  box-shadow: none;
+  clip-path: polygon(0% 0%, 100% 0%, 100% 50%, 100% 100%, 0% 100%, 0% 50%);
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-morphed {
+  width: 44px;
+  border-radius: 0;
+  border-color: transparent;
+  background: var(--puz-op-bg);
+  color: var(--puz-op-fg);
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%, 8px 50%);
+}
+#ssVarFormulaCanvas .ss-clash-trigger {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--puz-rose);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 2;
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-open .ss-clash-trigger,
+#ssVarFormulaCanvas .ss-clash-morph.is-committing .ss-clash-trigger {
+  opacity: 0;
+  pointer-events: none;
+}
+#ssVarFormulaCanvas .ss-clash-tray {
+  position: absolute;
+  inset: 4px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  opacity: var(--say);
+  transform: scale(calc(0.86 + var(--say) * 0.14));
+  pointer-events: none;
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-open .ss-clash-tray { pointer-events: auto; }
+#ssVarFormulaCanvas .ss-clash-morph.is-committing .ss-clash-tray { opacity: 0; pointer-events: none; }
+#ssVarFormulaCanvas .ss-clash-chosen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--puz-op-fg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 130ms ease;
+}
+#ssVarFormulaCanvas .ss-clash-morph.is-committing .ss-clash-chosen { opacity: 1; }
+#ssVarFormulaCanvas .ss-clash-act {
+  border: 0;
+  background: transparent;
+  color: var(--puz-strong);
+  font-weight: 800;
+  border-radius: 999px;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease, transform 90ms ease;
+}
+#ssVarFormulaCanvas .ss-clash-act:hover { background: var(--puz-accent); color: #fff; }
+#ssVarFormulaCanvas .ss-clash-act.danger { color: var(--puz-rose); }
+#ssVarFormulaCanvas .ss-clash-act.danger:hover { background: var(--puz-rose); color: #fff; }
+
+/* Ranura interactiva "espera valor…" / "valor inicial…" + rueda flotante tipo Rolling Counter */
+#ssVarFormulaCanvas .ss-slot-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: -6px;
+  z-index: 6;
+}
+#ssVarFormulaCanvas .ss-slot-wrap.is-start { margin-left: 0; margin-right: -6px; }
+#ssVarFormulaCanvas .ss-slot-wrap.is-open { z-index: 45; }
+#ssVarFormulaCanvas .ss-open-slot {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 11px 0 16px;
+  border: 1.5px dashed var(--puz-amber);
+  background: var(--puz-amber-soft);
+  color: var(--puz-amber-fg);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 0 8px 8px 0;
+  cursor: pointer;
+  clip-path: polygon(8px 0%, 100% 0%, 100% 100%, 8px 100%, 0% 50%);
+  transition: background-color 140ms ease, color 140ms ease, opacity 120ms ease;
+}
+#ssVarFormulaCanvas .ss-open-slot.is-start {
+  padding: 0 16px 0 11px;
+  border-radius: 8px 0 0 8px;
+  clip-path: polygon(0% 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 0% 100%);
+}
+#ssVarFormulaCanvas .ss-open-slot:hover { background: var(--puz-amber); color: #fff; border-style: solid; }
+#ssVarFormulaCanvas .ss-slot-wrap.is-open .ss-open-slot { opacity: 0; pointer-events: none; }
+
+#ssVarFormulaCanvas .ss-slot-menu {
+  position: absolute;
+  left: 0;
+  top: -54px;
+  width: 214px;
+  background: var(--puz-surface);
+  border: 1px solid var(--puz-border-strong);
+  border-radius: 13px;
+  padding: 6px;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+  opacity: 0;
+  transform: scaleY(0.75) scaleX(0.95);
+  transform-origin: 50% 70px;
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 220ms cubic-bezier(.22, 1, .36, 1);
+}
+#ssVarFormulaCanvas .ss-slot-wrap.is-open .ss-slot-menu {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+#ssVarFormulaCanvas .ss-slot-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  background: var(--puz-surface-2);
+  border: 1px solid var(--puz-border);
+  border-radius: 8px;
+  padding: 2px 5px 2px 3px;
+  margin-bottom: 3px;
+}
+#ssVarFormulaCanvas .ss-slot-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--puz-strong);
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+#ssVarFormulaCanvas .ss-slot-search-btn {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--puz-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+#ssVarFormulaCanvas .ss-slot-search-btn:hover { background: var(--puz-accent); color: #fff; }
+#ssVarFormulaCanvas .ss-slot-nav {
+  width: 100%;
+  height: 15px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--puz-muted);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+#ssVarFormulaCanvas .ss-slot-nav:hover:not(:disabled) { background: var(--puz-surface-2); color: var(--puz-strong); }
+#ssVarFormulaCanvas .ss-slot-nav:disabled { opacity: 0.22; cursor: default; }
+#ssVarFormulaCanvas .ss-slot-current {
+  width: 100%;
+  height: 32px;
+  margin: 2px 0;
+  padding: 0 9px;
+  border: 1.5px dashed var(--puz-amber);
+  background: var(--puz-amber-soft);
+  color: var(--puz-amber-fg);
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+#ssVarFormulaCanvas .ss-slot-wheel {
+  position: relative;
+  height: 96px;
+  overflow: hidden;
+  margin: 2px 0;
+  mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent);
+}
+#ssVarFormulaCanvas .ss-slot-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+#ssVarFormulaCanvas .ss-slot-opt {
+  width: 100%;
+  height: 32px;
+  flex: none;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--puz-strong);
+  cursor: pointer;
+}
+#ssVarFormulaCanvas .ss-slot-opt:hover { background: var(--puz-surface-2); border-color: var(--puz-border); }
+#ssVarFormulaCanvas .ss-slot-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+#ssVarFormulaCanvas .ss-slot-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Hueco vivo durante Drag & Drop (reemplaza la línea azul por un espacio que desplaza vecinas) */
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-width: 54px;
+  padding: 0 8px;
+  margin: 0 3px;
+  border-radius: 9px;
+  border: 2px dashed var(--puz-accent);
+  background: var(--puz-accent-soft);
+  color: var(--puz-accent);
+  font-size: 10.5px;
+  font-weight: 800;
+  pointer-events: none;
+  animation: ssDropSlotIn 150ms cubic-bezier(.22, 1, .36, 1);
+}
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-fit {
+  border-color: var(--puz-emerald);
+  background: var(--puz-emerald-soft);
+  color: var(--puz-emerald-fg);
+}
+#ssVarFormulaCanvas #ssVarDropMarker.ss-puz-drop-slot.is-clash {
+  border-color: var(--puz-rose);
+  background: var(--puz-rose-soft);
+  color: var(--puz-rose-fg);
+}
+@keyframes ssDropSlotIn { from { min-width: 0; padding: 0; opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+
+/* Paleta de variables con forma ◀ Variable ▶ [valor actual] + toggle ocultar valores */
+.ss-puz-pal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  margin-bottom: 5px;
+  font-size: 11px;
+  color: var(--puz-muted);
+}
+.ss-puz-val-toggle {
+  border: 1px solid var(--puz-border-strong);
+  background: var(--puz-surface);
+  color: var(--puz-strong);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#ssVarBuilderPalette .ss-puz-pal-var {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+#ssVarBuilderPalette .ss-puz-pal-piece {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 13px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  clip-path: polygon(7px 0%, calc(100% - 7px) 0%, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0% 50%);
+}
+#ssVarBuilderPalette .ss-puz-pal-var.is-custom .ss-puz-pal-piece {
+  background: linear-gradient(135deg, #059669, #047857);
+}
+#ssVarBuilderPalette .ss-puz-pal-val {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px 0 12px;
+  margin-left: -8px;
+  border: 1px solid var(--puz-border-strong);
+  border-left: 0;
+  border-radius: 0 7px 7px 0;
+  background: var(--puz-surface-2);
+  color: var(--puz-strong);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 110px;
+  transition: max-width 200ms cubic-bezier(.22, 1, .36, 1), padding 200ms ease, opacity 140ms ease;
+}
+#ssVarBuilderPalette.hide-vals .ss-puz-pal-val {
+  max-width: 0;
+  padding: 0;
+  opacity: 0;
+  border-color: transparent;
+}
+#ssVarBuilderPalette .ss-puz-pal-op {
+  height: 28px;
+  min-width: 34px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--puz-op-bg);
+  color: var(--puz-op-fg);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 6px) 50%, 100% 100%, 0% 100%, 6px 50%);
+}
+
+/* Barra de diagnóstico Poka-Yoke en vivo */
+.ss-puz-diag {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ss-puz-diag.ok { background: var(--puz-emerald-soft); color: var(--puz-emerald-fg); border: 1px solid rgba(5, 150, 105, 0.25); }
+.ss-puz-diag.err { background: var(--puz-rose-soft); color: var(--puz-rose-fg); border: 1px solid rgba(225, 29, 72, 0.25); }
+
 @media (prefers-reduced-motion:reduce) {
   .ss *, .ss *::before, .ss *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
