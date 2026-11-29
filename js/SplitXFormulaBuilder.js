@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * Visual adapter for reusable print-only formulas with Semantic Puzzle Poka-Yoke.
- * The existing SplitXVariables parser remains the single evaluator; the UI only
- * edits SheetBuilder chips while preserving 100% contract compatibility with QA.
+ * Visual adapter and shared Semantic Puzzle (Poka-Yoke) engine for SplitX formulas.
+ * Used both in the Variables modal (#ssVarBuilder) and directly across SheetStudio's
+ * editable formula cells (envelope card rows, signature columns, and inspector strips).
+ * The existing SplitXVariables / SheetBuilder parsers remain the single evaluators.
  */
 (function(/** @type {any} */ root, /** @type {any} */ factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory(require('./SplitXVariables.js'));
@@ -38,18 +39,25 @@
     const springOf = tune => ({ k: 0.08 + (clamp(tune, 0, 100) / 100) * 0.16, d: 0.62 + (clamp(tune, 0, 100) / 100) * 0.2 });
     const isReducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const WARN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+    const WARN_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
     const TRASH_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
     const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
     const CHEV_UP_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
     const CHEV_DN_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
+    /** @param {any} c */
+    const isTextLikeChip = c => !!c && (c.kind === 'text' || (c.kind === 'field' && c.as === 'label'));
+
     /**
      * Pure Poka-Yoke analyzer over SheetBuilder formula chips.
-     * Detects adjacency clashes, unary minus, division by zero, and missing operands.
+     * Detects adjacency clashes, unary minus (or leading +/- on envelope running rows),
+     * division by zero, unclosed parens, and missing operands.
+     * Leading/trailing text label chips are preserved outside the numeric core when
+     * `opts.allowTextBookends` is enabled (matching SheetBuilder.evaluateCell).
      * @param {any[]} list
+     * @param {{ allowLeadingRunningOp?: boolean, allowTextBookends?: boolean }} [opts]
      */
-    const analyzeChips = list => {
+    const analyzeChips = (list, opts = {}) => {
         /** @type {Map<number, { type: 'need-op'|'double-op'|'empty-paren'|'div-zero', msg: string }>} */
         const clashes = new Map();
         /** @type {Set<number>} */
@@ -60,24 +68,44 @@
         const errors = [];
         let depth = 0;
 
+        const items = Array.isArray(list) ? list : [];
+        let coreStart = 0;
+        let coreEnd = items.length;
+        if (opts.allowTextBookends) {
+            while (coreStart < coreEnd && isTextLikeChip(items[coreStart])) coreStart++;
+            while (coreEnd > coreStart && isTextLikeChip(items[coreEnd - 1])) coreEnd--;
+        }
+
         /** @param {any} c */
         const roleOf = c => {
             if (!c) return 'none';
-            if (c.kind === 'field' || c.kind === 'number') return 'val';
+            if (c.kind === 'field' || c.kind === 'number' || c.kind === 'running') return 'val';
             if (c.kind === 'op') return 'op';
             if (c.kind === 'paren') return c.paren === '(' ? 'lparen' : 'rparen';
+            if (c.kind === 'text') return 'text';
             return 'val';
         };
         /** @param {any} c */
-        const shortName = c => c.kind === 'op' ? opSymbol(c.op) : c.kind === 'paren' ? c.paren : c.kind === 'number' ? String(c.value) + (c.percent ? '%' : '') : String(c.key || 'valor');
+        const shortName = c => c.kind === 'op' ? opSymbol(c.op) : c.kind === 'paren' ? c.paren :
+            c.kind === 'number' ? String(c.value) + (c.percent ? '%' : '') :
+            c.kind === 'running' ? 'Σ Total' : String(c.key || c.value || 'valor');
 
-        for (let i = 0; i < list.length; i++) {
-            const cur = list[i];
-            const prev = i > 0 ? list[i - 1] : null;
+        for (let i = coreStart; i < coreEnd; i++) {
+            const cur = items[i];
+            const prev = i > coreStart ? items[i - 1] : null;
             const curRole = roleOf(cur);
             const prevRole = roleOf(prev);
+
+            if (curRole === 'text' || (cur.kind === 'field' && cur.as === 'label')) {
+                badPieces.add(i);
+                errors.push('Hay un texto dentro de la fórmula numérica.');
+                continue;
+            }
+
+            const isLeadingRunningOp = !!opts.allowLeadingRunningOp && !prev && curRole === 'op' && (cur.op === '+' || cur.op === '-');
             const isUnaryMinus = curRole === 'op' && cur.op === '-' && (!prev || prevRole === 'lparen');
-            if (isUnaryMinus) unaryIdx.add(i);
+            const isUnary = isUnaryMinus || isLeadingRunningOp;
+            if (isUnary) unaryIdx.add(i);
 
             if (curRole === 'lparen') depth++;
             if (curRole === 'rparen') {
@@ -90,7 +118,7 @@
             }
 
             if (!prev) {
-                if ((curRole === 'op' && !isUnaryMinus) || curRole === 'rparen') {
+                if ((curRole === 'op' && !isUnary) || curRole === 'rparen') {
                     badPieces.add(i);
                     errors.push(`La fórmula no puede comenzar con "${shortName(cur)}".`);
                 }
@@ -107,7 +135,7 @@
             } else if (prevRole === 'lparen' && curRole === 'rparen') {
                 clashes.set(i, { type: 'empty-paren', msg: 'Paréntesis vacío "()".' });
                 errors.push('Paréntesis vacío "()".');
-            } else if (prevExpectsVal && curRole === 'op' && !isUnaryMinus) {
+            } else if (prevExpectsVal && curRole === 'op' && !isUnary) {
                 clashes.set(i, { type: 'double-op', msg: `No puedes poner "${shortName(prev)}" y "${shortName(cur)}" seguidos.` });
                 errors.push(`Operadores seguidos ("${shortName(prev)}" y "${shortName(cur)}").`);
             } else if (prevRole === 'op' && curRole === 'rparen') {
@@ -120,268 +148,179 @@
             }
         }
 
-        const first = list[0];
-        const needsStartVal = !!first && roleOf(first) === 'op' && !unaryIdx.has(0);
-        const last = list[list.length - 1];
+        const first = coreEnd > coreStart ? items[coreStart] : null;
+        const needsStartVal = !!first && roleOf(first) === 'op' && !unaryIdx.has(coreStart);
+        const last = coreEnd > coreStart ? items[coreEnd - 1] : null;
         const lastRole = roleOf(last);
         const needsEndVal = !!last && (lastRole === 'op' || lastRole === 'lparen');
         if (needsEndVal) errors.push(`Falta un valor después de "${shortName(last)}".`);
         if (depth > 0) errors.push(`Falta cerrar ${depth} paréntesis ")".`);
 
-        return { clashes, badPieces, unaryIdx, errors, needsStartVal, needsEndVal, unclosedParens: depth };
+        return { clashes, badPieces, unaryIdx, errors, needsStartVal, needsEndVal, unclosedParens: depth, coreStart, coreEnd };
     };
 
     /**
-     * @param {{
-     *   host: HTMLElement,
-     *   fields: any[],
-     *   variables: any[],
-     *   employees: any[],
-     *   existing?: any,
-     *   seed?: any[],
-     *   savePreview: any
-     * }} opts
+     * Checks whether inserting/moving `piece` at `slot` fits cleanly without creating a clash.
+     * @param {any[]} list
+     * @param {number} slot
+     * @param {any} piece
+     * @param {{ fromIdx?: number, allowLeadingRunningOp?: boolean, allowTextBookends?: boolean }} [opts]
      */
-    const mount = ({host, fields, variables, employees, existing, seed, savePreview}) => {
-        /** @param {string} s @returns {any} */
-        const q = s => host.querySelector(s);
-        const formula = q('#ssVarFormula');
-        const kind = q('#ssVarKind');
-        const formLabel = formula.closest('label');
-        const msg = q('#ssVarsMsg');
-        const available = fields.filter(f => f.type === 'number' || f.key.startsWith('custom:'));
-        const byKey = new Map(fields.map(f => [f.key, f.label]));
-        const fieldByKey = new Map(fields.map(f => [f.key, f]));
-        const catalog = {fields, variables, resolveField: savePreview.resolveField};
+    const checkDropCompatibility = (list, slot, piece, opts = {}) => {
+        if (!piece) return { fits: true, targetIdx: slot };
+        const sim = list.slice();
+        let targetIdx = slot;
+        const fromIdx = typeof opts.fromIdx === 'number' ? opts.fromIdx : -1;
+        if (fromIdx >= 0 && fromIdx < sim.length) {
+            sim.splice(fromIdx, 1);
+            if (fromIdx < slot) targetIdx = Math.max(0, slot - 1);
+        }
+        targetIdx = clamp(targetIdx, 0, sim.length);
+        sim.splice(targetIdx, 0, piece);
+        const res = analyzeChips(sim, opts);
+        const checkPos = clamp(targetIdx, 0, sim.length - 1);
+        const fits = !res.clashes.has(checkPos) && !res.clashes.has(checkPos + 1) && !res.badPieces.has(checkPos);
+        return { fits, targetIdx };
+    };
 
-        /** @type {any[]} */
-        let chips = [];
-        let mode = 'visual';
-        /** @type {any} */
-        let dragged = null;
-        let selectedIndex = -1;
-        let editingNumberIndex = -1;
-        let addedIdx = -1;
-        let droppedIdx = -1;
-        let openClashIdx = -1;
-        let slotMenuOpen = false;
-        let slotTargetPos = 'end';
-        let slotQuery = '';
-        let slotOffset = 0;
-        let hidePaletteVals = false;
-        const SLOT_PAGE = 3;
-        const SLOT_ITEM_H = 32;
+    /**
+     * Unified CSS shape class for any SplitX chip across modals, palettes, inspector, and canvas.
+     * @param {any} ch
+     * @param {{ isUnary?: boolean, fieldCategory?: (key: string) => string, isFormulaVar?: (key: string) => boolean }} [opts]
+     */
+    const pieceShapeClass = (ch, opts = {}) => {
+        if (!ch) return 'k-number';
+        if (ch.kind === 'field') {
+            if (ch.as === 'label') return 'k-text';
+            const key = String(ch.key || '');
+            if (key.startsWith('custom:')) {
+                return opts.isFormulaVar && opts.isFormulaVar(key) ? 'k-field is-fx' : 'k-field is-custom';
+            }
+            const cat = opts.fieldCategory ? opts.fieldCategory(key) : 'field';
+            return 'k-' + (cat || 'field');
+        }
+        if (ch.kind === 'number') return 'k-number';
+        if (ch.kind === 'running') return 'k-running';
+        if (ch.kind === 'text') return 'k-text';
+        if (ch.kind === 'op') return opts.isUnary ? 'k-op is-unary' : 'k-op';
+        if (ch.kind === 'paren') return ch.paren === '(' ? 'k-lparen' : 'k-rparen';
+        return 'k-number';
+    };
+
+    /**
+     * Builds the Poka-Yoke interactive clash connector HTML (/!\ -> spring vertical menu -> ▷ op ◁).
+     * @param {number} idx
+     * @param {{ type: string, msg: string }} clash
+     * @param {{ zone?: string, compact?: boolean }} [opts]
+     */
+    const buildClashHTML = (idx, clash, opts = {}) => {
+        const zAttr = opts.zone ? ' data-puz-zone="' + html(opts.zone) + '"' : '';
+        const compact = !!opts.compact;
+        let trayHtml = '';
+        let openH = compact ? 116 : 128;
+        if (clash.type === 'need-op') {
+            trayHtml =
+              '<button type="button" class="ss-clash-act" data-ins-op="' + idx + '|+"' + zAttr + ' title="Insertar +">+</button>' +
+              '<button type="button" class="ss-clash-act" data-ins-op="' + idx + '|-"' + zAttr + ' title="Insertar −">−</button>' +
+              '<button type="button" class="ss-clash-act" data-ins-op="' + idx + '|*"' + zAttr + ' title="Insertar ×">×</button>' +
+              '<button type="button" class="ss-clash-act" data-ins-op="' + idx + '|/"' + zAttr + ' title="Insertar ÷">÷</button>';
+        } else if (clash.type === 'empty-paren') {
+            openH = compact ? 44 : 48;
+            trayHtml = '<button type="button" class="ss-clash-act danger" data-fix-empty="' + idx + '"' + zAttr + ' title="Quitar paréntesis vacío" aria-label="Quitar paréntesis vacío">' + TRASH_SVG + '</button>';
+        } else {
+            openH = compact ? 44 : 48;
+            trayHtml = '<button type="button" class="ss-clash-act danger" data-fix-rm="' + idx + '"' + zAttr + ' title="Quitar pieza sobrante" aria-label="Quitar pieza sobrante">' + TRASH_SVG + '</button>';
+        }
+        return '<span class="ss-clash-gap"><span class="ss-clash-morph" data-clash-idx="' + idx + '" data-open-h="' + openH + '"' + zAttr + '>' +
+          '<button type="button" class="ss-clash-trigger" data-clash="' + idx + '"' + zAttr + ' aria-label="' + html(clash.msg) + '" aria-expanded="false" title="' + html(clash.msg) + '">' + WARN_SVG + '</button>' +
+          '<span class="ss-clash-tray">' + trayHtml + '</span>' +
+          '<span class="ss-clash-chosen" aria-hidden="true"></span>' +
+          '</span></span>';
+    };
+
+    /**
+     * Builds the interactive open-slot ("valor inicial…" / "espera valor…") + rolling wheel menu HTML.
+     * @param {'start'|'end'} pos
+     * @param {{ zone?: string, query?: string }} [opts]
+     */
+    const buildSlotHTML = (pos, opts = {}) => {
+        const isStart = pos === 'start';
+        const lbl = isStart ? 'valor inicial…' : 'espera valor…';
+        const zAttr = opts.zone ? ' data-puz-zone="' + html(opts.zone) + '"' : '';
+        return '<span class="ss-slot-wrap' + (isStart ? ' is-start' : '') + '" data-slot-pos="' + pos + '"' + zAttr + '>' +
+          '<button type="button" class="ss-open-slot' + (isStart ? ' is-start' : '') + '" data-slot-toggle="' + pos + '"' + zAttr + ' aria-expanded="false" title="Elegir valor o variable">' + lbl + '</button>' +
+          '<div class="ss-slot-menu" role="dialog" aria-label="Elegir valor">' +
+            '<div class="ss-slot-search">' +
+              '<button type="button" class="ss-slot-search-btn" data-slot-search-go' + zAttr + ' aria-label="Buscar">' + SEARCH_SVG + '</button>' +
+              '<input type="text" data-slot-search' + zAttr + ' placeholder="Buscar o nº…" value="' + html(opts.query || '') + '" aria-label="Buscar variable o número">' +
+            '</div>' +
+            '<button type="button" class="ss-slot-nav" data-slot-nav="up"' + zAttr + ' aria-label="Subir opciones" title="Subir">' + CHEV_UP_SVG + '</button>' +
+            '<button type="button" class="ss-slot-current" data-slot-toggle="' + pos + '"' + zAttr + ' title="Cerrar selector"><span>' + lbl + '</span><span class="ss-slot-count" data-slot-count></span></button>' +
+            '<div class="ss-slot-wheel"><div class="ss-slot-strip"></div></div>' +
+            '<button type="button" class="ss-slot-nav" data-slot-nav="down"' + zAttr + ' aria-label="Bajar opciones" title="Bajar">' + CHEV_DN_SVG + '</button>' +
+          '</div></span>';
+    };
+
+    /**
+     * Builds the quick close-paren slot button ("espera )").
+     * @param {{ zone?: string }} [opts]
+     */
+    const buildCloseParenHTML = (opts = {}) => {
+        const zAttr = opts.zone ? ' data-puz-zone="' + html(opts.zone) + '"' : '';
+        return '<button type="button" class="ss-close-paren-slot" data-close-paren' + zAttr + ' title="Cerrar paréntesis abierto">espera )</button>';
+    };
+
+    /**
+     * Reusable spring-physics & rolling-wheel motion controller for any Poka-Yoke container.
+     * Powers clash-morph expansion, 2-phase operator commit morph, and rolling slot picker
+     * with viewport-aware X/Y flipping, mouse wheel, keyboard arrows, and touch drag.
+     * @param {{
+     *   getContainer: () => HTMLElement | null,
+     *   getItems: (pos: 'start'|'end', query: string, zone: string) => Array<{ kind: 'field'|'number'|'running', key?: string, value?: number, percent?: boolean, label: string, tag: string, fav?: boolean, color: string }>,
+     *   shutHeight?: number,
+     *   commitHeight?: number,
+     *   itemHeight?: number,
+     *   pageSize?: number
+     * }} cfg
+     */
+    const createMotionController = cfg => {
+        const shutH = cfg.shutHeight ?? 30;
+        const commitH = cfg.commitHeight ?? 34;
+        const itemH = cfg.itemHeight ?? 32;
+        const pageSize = cfg.pageSize ?? 3;
 
         /** @type {Map<HTMLElement, { cur: number, vel: number, id: number }>} */
         const activeSprings = new Map();
-        const slotWheel = { pos: 0, vel: 0, target: 0, id: 0 };
+        const wheel = { pos: 0, vel: 0, target: 0, id: 0 };
+        let openClashKey = '';
+        let slotOpen = false;
+        /** @type {'start'|'end'} */
+        let slotPos = 'end';
+        let slotZone = '';
+        let slotQuery = '';
+        let slotOffset = 0;
 
-        const stopMotionLoops = () => {
+        const stopAll = () => {
             for (const s of activeSprings.values()) {
                 if (s.id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(s.id);
             }
             activeSprings.clear();
-            if (slotWheel.id && typeof cancelAnimationFrame === 'function') {
-                cancelAnimationFrame(slotWheel.id);
-                slotWheel.id = 0;
+            if (wheel.id && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(wheel.id);
+                wheel.id = 0;
             }
         };
 
-        const initial = existing?.kind === 'formula' ? existing.formula : '';
-        if (seed?.length) {
-            chips = clone(seed);
-            kind.value = 'formula';
-        } else if (initial) {
-            try { chips = CV.formulaToChips(initial, catalog); }
-            catch (_) { mode = 'text'; }
-        }
-
-        const markup = '<div id="ssVarBuilder" style="display:none;margin-top:10px;min-width:0;max-width:100%">' +
-          '<div role="group" aria-label="Modo de edición" style="display:flex;gap:6px;margin:6px 0">' +
-          '<button type="button" class="ss-btn sm" id="ssVarModeVisual">Chips · visual</button>' +
-          '<button type="button" class="ss-btn sm" id="ssVarModeText">Texto avanzado</button></div>' +
-          '<div id="ssVarVisualArea">' +
-            '<div id="ssVarFormulaCanvas" class="ss-puz-canvas" role="list" aria-label="Fórmula visual, arrastra o toca los chips" tabindex="0"></div>' +
-            '<div id="ssVarPuzzleDiag" class="ss-puz-diag ok" style="display:none"></div>' +
-            '<p class="ss-hint" style="margin:6px 0">Escribe números, ( ), /, *, −, + y % directo en la fórmula. Toca /!\\ para reparar choques o arrastra para reordenar.</p>' +
-            '<div class="ss-puz-pal-head"><span>Variables y operadores</span>' +
-              '<button type="button" class="ss-puz-val-toggle" id="ssVarTogglePalVals" aria-pressed="true">Ocultar valores</button></div>' +
-            '<div id="ssVarBuilderPalette" role="group" aria-label="Campos y operadores para la fórmula" ' +
-              'style="max-height:180px;overflow:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>' +
-            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0">' +
-              '<label>Valor <input type="number" class="ss-inp" id="ssVarNumberValue" step="any" style="width:105px" value="0"></label>' +
-              '<label class="ss-check"><input type="checkbox" id="ssVarNumberPercent"> %</label>' +
-              '<button type="button" class="ss-btn sm" id="ssVarInsertNumber">Agregar número</button></div></div>' +
-          '<div id="ssVarFormulaSuggestions" style="display:none;max-height:130px;overflow:auto"></div>' +
-          '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-            '<label>Empleado de ejemplo <select class="ss-inp" id="ssVarPreviewEmployee"></select></label>' +
-            '<output id="ssVarPreviewValue" aria-live="polite"></output></div></div>';
-        formLabel.insertAdjacentHTML('beforebegin', markup);
-
-        const box = q('#ssVarBuilder');
-        const openedAt = Date.now();
-        const area = q('#ssVarVisualArea');
-        /** @type {HTMLElement} */
-        const canvas = q('#ssVarFormulaCanvas');
-        /** @type {HTMLElement} */
-        const palette = q('#ssVarBuilderPalette');
-        /** @type {HTMLElement} */
-        const diagEl = q('#ssVarPuzzleDiag');
-        const preview = q('#ssVarPreviewValue');
-        const selector = q('#ssVarPreviewEmployee');
-
-        /** @param {any} ch */
-        const labelOf = ch => ch.kind === 'field' ? byKey.get(ch.key) || ch.key :
-            ch.kind === 'op' ? opSymbol(ch.op) : ch.kind === 'paren' ? ch.paren :
-            ch.kind === 'number' ? String(ch.value) + (ch.percent ? '%' : '') : '?';
-
-        const currentEmployee = () => {
-            const key = selector.value;
-            const idx = employees.findIndex(e => String(e.employeeNumber ?? ('id:' + e.id)) === key);
-            return idx >= 0 ? { row: employees[idx], index: idx } : (employees[0] ? { row: employees[0], index: 0 } : null);
-        };
-
-        /** @param {string} fieldKey */
-        const sampleValueOf = fieldKey => {
-            const emp = currentEmployee();
-            const f = fieldByKey.get(fieldKey);
-            if (!emp || !f || typeof f.get !== 'function') return '';
-            try {
-                const v = f.get(emp.row, { index: emp.index });
-                const n = Number(v);
-                return Number.isFinite(n) ? n.toLocaleString('es-DO', { maximumFractionDigits: 2 }) : '';
-            } catch (_) {
-                return '';
-            }
-        };
-
-        /** @param {any} ch @param {boolean} isUnary */
-        const pieceShapeCls = (ch, isUnary) => {
-            if (ch.kind === 'field') return ch.key && ch.key.startsWith('custom:') ? 'k-field is-custom' : 'k-field';
-            if (ch.kind === 'number') return 'k-number';
-            if (ch.kind === 'op') return isUnary ? 'k-op is-unary' : 'k-op';
-            if (ch.kind === 'paren') return ch.paren === '(' ? 'k-lparen' : 'k-rparen';
-            return 'k-number';
-        };
-
-        // ── Rueda vertical flotante para "espera valor…" / "valor inicial…" ──
-        const getFilteredSlotItems = () => {
-            const qStr = slotQuery.trim().toLowerCase();
-            /** @type {Array<{ kind: 'field'|'number', key?: string, value?: number, percent?: boolean, label: string, tag: string, fav: boolean, color: string }>} */
-            let items = available.map((f, idx) => {
-                const isCustom = f.key.startsWith('custom:');
-                const def = isCustom ? variables.find(v => 'custom:' + v.id === f.key) : null;
-                const tag = !isCustom ? 'SA' : (def?.kind === 'formula' ? 'fx' : 'Fija');
-                return {
-                    kind: 'field',
-                    key: f.key,
-                    label: f.label,
-                    tag,
-                    fav: idx < 3,
-                    color: isCustom ? '#059669' : '#2563eb'
-                };
-            });
-            if (qStr) {
-                items = items.filter(it => it.label.toLowerCase().includes(qStr) || String(it.key || '').toLowerCase().includes(qStr) || it.tag.toLowerCase().includes(qStr));
-            }
-            if (qStr && /^\d+(?:[.,]\d+)?%?$/.test(qStr)) {
-                const pct = qStr.endsWith('%');
-                const numVal = Number(qStr.replace('%', '').replace(',', '.'));
-                if (Number.isFinite(numVal)) {
-                    items.unshift({ kind: 'number', value: numVal, percent: pct, label: slotQuery.trim(), tag: 'Núm', fav: false, color: '#d97706' });
-                }
-            }
-            return items;
-        };
-
-        /** @returns {HTMLElement | null} */
-        const activeSlotWrap = () =>
-            /** @type {HTMLElement | null} */ (canvas.querySelector('.ss-slot-wrap[data-slot-pos="' + slotTargetPos + '"]') || canvas.querySelector('.ss-slot-wrap'));
-
-        const paintSlotWheel = () => {
-            const wrap = activeSlotWrap();
-            const strip = /** @type {HTMLElement | null} */ (wrap ? wrap.querySelector('.ss-slot-strip') : null);
-            if (!strip) return;
-            const still = isReducedMotion();
-            const smear = still ? 0 : Math.min(2.0, Math.abs(slotWheel.vel) * 2.1);
-            strip.style.transform = `translateY(${(-slotWheel.pos * SLOT_ITEM_H).toFixed(2)}px)`;
-            strip.style.filter = smear > 0.14 ? `blur(${smear.toFixed(2)}px)` : '';
-        };
-
-        /** @param {number} toIndex @param {boolean} [instant] */
-        const rollSlotWheel = (toIndex, instant = false) => {
-            const items = getFilteredSlotItems();
-            const maxOffset = Math.max(0, items.length - SLOT_PAGE);
-            slotOffset = clamp(toIndex, 0, maxOffset);
-            slotWheel.target = slotOffset;
-            const wrap = activeSlotWrap();
-            if (wrap) {
-                const upBtn = /** @type {HTMLButtonElement | null} */ (wrap.querySelector('[data-slot-nav="up"]'));
-                const dnBtn = /** @type {HTMLButtonElement | null} */ (wrap.querySelector('[data-slot-nav="down"]'));
-                const badge = wrap.querySelector('[data-slot-count]');
-                if (upBtn) upBtn.disabled = slotOffset <= 0;
-                if (dnBtn) dnBtn.disabled = slotOffset >= maxOffset;
-                if (badge) {
-                    const start = items.length ? slotOffset + 1 : 0;
-                    const end = Math.min(items.length, slotOffset + SLOT_PAGE);
-                    badge.textContent = items.length ? `${start}–${end}/${items.length}` : '0';
-                }
-            }
-            if (instant || isReducedMotion() || typeof requestAnimationFrame !== 'function') {
-                if (slotWheel.id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(slotWheel.id);
-                slotWheel.id = 0;
-                slotWheel.pos = slotWheel.target;
-                slotWheel.vel = 0;
-                paintSlotWheel();
-                return;
-            }
-            if (slotWheel.id) return;
-            const { k, d } = springOf(26);
-            let prev = 0;
-            /** @param {number} t */
-            const tick = t => {
-                const dt = prev ? clamp((t - prev) / 16.67, 0, 2.5) : 1;
-                prev = t;
-                slotWheel.vel += (slotWheel.target - slotWheel.pos) * k * dt;
-                slotWheel.vel *= Math.pow(d, dt);
-                slotWheel.pos += slotWheel.vel * dt;
-                if (Math.abs(slotWheel.target - slotWheel.pos) < 0.004 && Math.abs(slotWheel.vel) < 0.004) {
-                    slotWheel.pos = slotWheel.target;
-                    slotWheel.vel = 0;
-                    slotWheel.id = 0;
-                    paintSlotWheel();
-                    return;
-                }
-                paintSlotWheel();
-                slotWheel.id = requestAnimationFrame(tick);
-            };
-            slotWheel.id = requestAnimationFrame(tick);
-        };
-
-        /** @param {boolean} [instant] */
-        const updateSlotListDOM = (instant = true) => {
-            const wrap = activeSlotWrap();
-            if (!wrap) return;
-            const stripEl = wrap.querySelector('.ss-slot-strip');
-            if (!stripEl) return;
-            const items = getFilteredSlotItems();
-            if (!items.length) {
-                stripEl.innerHTML = '<div style="height:96px;display:grid;place-items:center;font-size:11px;color:var(--puz-muted)">Sin coincidencias</div>';
-            } else {
-                stripEl.innerHTML = items.map((it, idx) =>
-                    '<button type="button" class="ss-slot-opt" data-slot-pick="' + idx + '">' +
-                    '<span class="ss-slot-dot" style="background:' + it.color + '"></span>' +
-                    '<span class="ss-slot-lbl">' + html(it.label) + '</span>' +
-                    (it.fav ? '<span class="ss-slot-fav" title="Más usado">★</span>' : '') +
-                    '<span class="ss-slot-tag">' + html(it.tag) + '</span></button>'
-                ).join('');
-            }
-            rollSlotWheel(slotOffset, instant);
+        const reset = () => {
+            stopAll();
+            openClashKey = '';
+            slotOpen = false;
+            slotOffset = 0;
+            slotQuery = '';
         };
 
         /** @param {HTMLElement} el @param {number} targetH @param {{ tune?: number, eps?: number, keepSayZero?: boolean, onSettled?: () => void }} [opts] */
         const animateClashHeight = (el, targetH, opts = {}) => {
-            const shutH = 30;
             const openH = Number(el.dataset.openH) || 128;
             let state = activeSprings.get(el);
             if (!state) {
@@ -428,46 +367,214 @@
             state.id = requestAnimationFrame(tick);
         };
 
-        /** @param {number} idx */
-        const setOpenClash = idx => {
-            openClashIdx = idx;
-            canvas.querySelectorAll('.ss-clash-morph').forEach(node => {
+        /** @param {HTMLElement} el */
+        const clashKeyOf = el => (el.dataset.puzZone || '') + '#' + (el.dataset.clashIdx || '');
+
+        /** @param {string} key */
+        const setOpenClashKey = key => {
+            openClashKey = key;
+            const container = cfg.getContainer();
+            if (!container) return;
+            container.querySelectorAll('.ss-clash-morph').forEach(node => {
                 const el = /** @type {HTMLElement} */ (node);
-                const elIdx = Number(el.dataset.clashIdx);
-                const open = elIdx === idx;
+                const open = !!key && clashKeyOf(el) === key;
                 const gap = el.closest('.ss-clash-gap');
                 const openH = Number(el.dataset.openH) || 128;
                 el.classList.toggle('is-open', open);
                 if (gap) gap.classList.toggle('is-front', open);
                 const trigger = el.querySelector('.ss-clash-trigger');
                 if (trigger) trigger.setAttribute('aria-expanded', String(open));
-                animateClashHeight(el, open ? openH : 30);
+                animateClashHeight(el, open ? openH : shutH);
             });
         };
 
-        /** @param {boolean} open */
-        const setSlotMenuOpen = open => {
-            slotMenuOpen = open;
-            canvas.querySelectorAll('.ss-slot-wrap').forEach(node => {
+        /** @param {HTMLElement | null} morphEl */
+        const toggleClash = morphEl => {
+            if (!morphEl) { setOpenClashKey(''); return; }
+            const key = clashKeyOf(morphEl);
+            const nextKey = openClashKey === key ? '' : key;
+            if (slotOpen) setSlotOpen(false);
+            if (!isReducedMotion()) {
+                morphEl.classList.add('is-pressed');
+                setTimeout(() => {
+                    morphEl.classList.remove('is-pressed');
+                    setOpenClashKey(nextKey);
+                }, 65);
+            } else {
+                setOpenClashKey(nextKey);
+            }
+        };
+
+        /**
+         * 2-phase Poka-Yoke commit animation: vertical capsule collapses to centered symbol,
+         * then morphs smoothly into physical ▷ op ◁ while neighbors snap in.
+         * @param {HTMLElement | null} morphEl
+         * @param {string} rawOp
+         * @param {() => void} onCommit
+         */
+        const commitOpMorph = (morphEl, rawOp, onCommit) => {
+            if (!morphEl || isReducedMotion()) {
+                openClashKey = '';
+                onCommit();
+                return;
+            }
+            const gap = morphEl.closest('.ss-clash-gap');
+            const chosen = morphEl.querySelector('.ss-clash-chosen');
+            if (chosen) chosen.textContent = opSymbol(rawOp);
+            morphEl.classList.remove('is-open');
+            morphEl.classList.add('is-committing');
+            morphEl.style.setProperty('--say', '0');
+            openClashKey = '';
+            animateClashHeight(morphEl, commitH, {
+                tune: 18,
+                eps: 0.8,
+                keepSayZero: true,
+                onSettled: () => {
+                    morphEl.classList.add('is-morphed');
+                    if (gap) gap.classList.add('is-snapping');
+                    setTimeout(() => {
+                        onCommit();
+                    }, 220);
+                }
+            });
+        };
+
+        /** @returns {HTMLElement | null} */
+        const activeSlotWrap = () => {
+            const container = cfg.getContainer();
+            if (!container) return null;
+            const zSel = slotZone ? '[data-puz-zone="' + slotZone + '"]' : '';
+            return /** @type {HTMLElement | null} */ (
+                container.querySelector('.ss-slot-wrap[data-slot-pos="' + slotPos + '"]' + zSel) ||
+                container.querySelector('.ss-slot-wrap[data-slot-pos="' + slotPos + '"]') ||
+                container.querySelector('.ss-slot-wrap')
+            );
+        };
+
+        const currentItems = () => cfg.getItems(slotPos, slotQuery, slotZone);
+
+        const paintWheel = () => {
+            const wrap = activeSlotWrap();
+            const strip = /** @type {HTMLElement | null} */ (wrap ? wrap.querySelector('.ss-slot-strip') : null);
+            if (!strip) return;
+            const still = isReducedMotion();
+            const smear = still ? 0 : Math.min(2.0, Math.abs(wheel.vel) * 2.1);
+            strip.style.transform = `translateY(${(-wheel.pos * itemH).toFixed(2)}px)`;
+            strip.style.filter = smear > 0.14 ? `blur(${smear.toFixed(2)}px)` : '';
+        };
+
+        /** @param {number} toIndex @param {boolean} [instant] */
+        const rollWheel = (toIndex, instant = false) => {
+            const items = currentItems();
+            const maxOffset = Math.max(0, items.length - pageSize);
+            slotOffset = clamp(toIndex, 0, maxOffset);
+            wheel.target = slotOffset;
+            const wrap = activeSlotWrap();
+            if (wrap) {
+                const upBtn = /** @type {HTMLButtonElement | null} */ (wrap.querySelector('[data-slot-nav="up"]'));
+                const dnBtn = /** @type {HTMLButtonElement | null} */ (wrap.querySelector('[data-slot-nav="down"]'));
+                const badge = wrap.querySelector('[data-slot-count]');
+                if (upBtn) upBtn.disabled = slotOffset <= 0;
+                if (dnBtn) dnBtn.disabled = slotOffset >= maxOffset;
+                if (badge) {
+                    const start = items.length ? slotOffset + 1 : 0;
+                    const end = Math.min(items.length, slotOffset + pageSize);
+                    badge.textContent = items.length ? `${start}–${end}/${items.length}` : '0';
+                }
+            }
+            if (instant || isReducedMotion() || typeof requestAnimationFrame !== 'function') {
+                if (wheel.id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(wheel.id);
+                wheel.id = 0;
+                wheel.pos = wheel.target;
+                wheel.vel = 0;
+                paintWheel();
+                return;
+            }
+            if (wheel.id) return;
+            const { k, d } = springOf(26);
+            let prev = 0;
+            /** @param {number} t */
+            const tick = t => {
+                const dt = prev ? clamp((t - prev) / 16.67, 0, 2.5) : 1;
+                prev = t;
+                wheel.vel += (wheel.target - wheel.pos) * k * dt;
+                wheel.vel *= Math.pow(d, dt);
+                wheel.pos += wheel.vel * dt;
+                if (Math.abs(wheel.target - wheel.pos) < 0.004 && Math.abs(wheel.vel) < 0.004) {
+                    wheel.pos = wheel.target;
+                    wheel.vel = 0;
+                    wheel.id = 0;
+                    paintWheel();
+                    return;
+                }
+                paintWheel();
+                wheel.id = requestAnimationFrame(tick);
+            };
+            wheel.id = requestAnimationFrame(tick);
+        };
+
+        /** @param {boolean} [instant] */
+        const refreshSlotList = (instant = true) => {
+            const wrap = activeSlotWrap();
+            if (!wrap) return;
+            const stripEl = wrap.querySelector('.ss-slot-strip');
+            if (!stripEl) return;
+            const items = currentItems();
+            const zAttr = slotZone ? ' data-puz-zone="' + html(slotZone) + '"' : '';
+            if (!items.length) {
+                stripEl.innerHTML = '<div style="height:' + (itemH * pageSize) + 'px;display:grid;place-items:center;font-size:11px;color:var(--puz-muted)">Sin coincidencias</div>';
+            } else {
+                stripEl.innerHTML = items.map((it, idx) =>
+                    '<button type="button" class="ss-slot-opt" data-slot-pick="' + idx + '"' + zAttr + '>' +
+                    '<span class="ss-slot-dot" style="background:' + it.color + '"></span>' +
+                    '<span class="ss-slot-lbl">' + html(it.label) + '</span>' +
+                    (it.fav ? '<span class="ss-slot-fav" title="Más usado">★</span>' : '') +
+                    '<span class="ss-slot-tag">' + html(it.tag) + '</span></button>'
+                ).join('');
+            }
+            rollWheel(slotOffset, instant);
+        };
+
+        /** @param {boolean} open @param {'start'|'end'} [pos] @param {string} [zone] */
+        const setSlotOpen = (open, pos, zone) => {
+            if (pos) slotPos = pos;
+            if (zone !== undefined) slotZone = zone;
+            slotOpen = open;
+            const container = cfg.getContainer();
+            if (!container) return;
+            container.querySelectorAll('.ss-slot-wrap').forEach(node => {
                 const w = /** @type {HTMLElement} */ (node);
-                const isTarget = open && w.dataset.slotPos === slotTargetPos;
+                const matchesZone = !slotZone || (w.dataset.puzZone || '') === slotZone;
+                const isTarget = open && w.dataset.slotPos === slotPos && matchesZone;
                 w.classList.toggle('is-open', isTarget);
                 const btn = w.querySelector('.ss-open-slot');
                 if (btn) btn.setAttribute('aria-expanded', String(isTarget));
             });
             if (open) {
-                setOpenClash(-1);
-                updateSlotListDOM(true);
+                setOpenClashKey('');
+                refreshSlotList(true);
                 const wrap = activeSlotWrap();
                 const menu = /** @type {HTMLElement | null} */ (wrap ? wrap.querySelector('.ss-slot-menu') : null);
-                if (wrap && menu) {
+                if (wrap && menu && typeof window !== 'undefined') {
+                    // Viewport-aware X/Y placement so the rolling picker never clips off-screen
                     menu.style.left = '0';
                     menu.style.right = 'auto';
-                    const cRect = canvas.getBoundingClientRect();
+                    menu.style.top = '-54px';
+                    menu.style.bottom = 'auto';
                     const wRect = wrap.getBoundingClientRect();
-                    if (wRect.left + 218 > cRect.right) {
+                    const vw = window.innerWidth || 1024;
+                    const vh = window.innerHeight || 768;
+                    const menuW = 216;
+                    const menuH = 228;
+                    if (wRect.left + menuW > vw - 12) {
                         menu.style.left = 'auto';
                         menu.style.right = '0';
+                    }
+                    if (wRect.top - 54 + menuH > vh - 12) {
+                        menu.style.top = 'auto';
+                        menu.style.bottom = '0';
+                    } else if (wRect.top - 54 < 8) {
+                        menu.style.top = '0';
                     }
                 }
                 const inp = /** @type {HTMLInputElement | null} */ (wrap ? wrap.querySelector('[data-slot-search]') : null);
@@ -475,26 +582,160 @@
             }
         };
 
-        /** @param {'start'|'end'} pos */
-        const buildSlotMarkup = pos => {
-            const isStart = pos === 'start';
-            const lbl = isStart ? 'valor inicial…' : 'espera valor…';
-            return '<span class="ss-slot-wrap' + (isStart ? ' is-start' : '') + '" data-slot-pos="' + pos + '">' +
-              '<button type="button" class="ss-open-slot' + (isStart ? ' is-start' : '') + '" data-slot-toggle="' + pos + '" aria-expanded="false">' + lbl + '</button>' +
-              '<div class="ss-slot-menu" role="dialog" aria-label="Elegir valor">' +
-                '<div class="ss-slot-search">' +
-                  '<button type="button" class="ss-slot-search-btn" data-slot-search-go aria-label="Buscar">' + SEARCH_SVG + '</button>' +
-                  '<input type="text" data-slot-search placeholder="Buscar o nº…" value="' + html(slotQuery) + '" aria-label="Buscar variable o número">' +
-                '</div>' +
-                '<button type="button" class="ss-slot-nav" data-slot-nav="up" aria-label="Subir opciones">' + CHEV_UP_SVG + '</button>' +
-                '<button type="button" class="ss-slot-current" data-slot-toggle="' + pos + '"><span>' + lbl + '</span><span data-slot-count></span></button>' +
-                '<div class="ss-slot-wheel"><div class="ss-slot-strip"></div></div>' +
-                '<button type="button" class="ss-slot-nav" data-slot-nav="down" aria-label="Bajar opciones">' + CHEV_DN_SVG + '</button>' +
-              '</div></span>';
+        return {
+            stopAll,
+            reset,
+            toggleClash,
+            setOpenClashKey,
+            commitOpMorph,
+            setSlotOpen,
+            rollWheel,
+            refreshSlotList,
+            currentItems,
+            activeSlotWrap,
+            isClashOpen: () => !!openClashKey,
+            isSlotOpen: () => slotOpen,
+            getSlotPos: () => slotPos,
+            getSlotZone: () => slotZone,
+            getSlotQuery: () => slotQuery,
+            getSlotOffset: () => slotOffset,
+            /** @param {string} q */
+            setSlotQuery: q => { slotQuery = q; slotOffset = 0; refreshSlotList(true); },
+            clearSlotQuery: () => { slotQuery = ''; slotOffset = 0; },
+            /** @param {'start'|'end'} pos @param {string} [zone] */
+            toggleSlot: (pos, zone = '') => {
+                const switching = slotOpen && (pos !== slotPos || zone !== slotZone);
+                setSlotOpen(switching ? true : !slotOpen, pos, zone);
+            }
         };
+    };
+
+    /**
+     * Mounts the interactive Semantic Puzzle formula builder inside the Variables panel.
+     * Reuses the regular left sidebar palette (`externalPalette`) for variables/fields so
+     * users never see a duplicated variable list inside the Variables editor.
+     * @param {{
+     *   host: HTMLElement,
+     *   fields: any[],
+     *   variables: any[],
+     *   employees: any[],
+     *   existing?: any,
+     *   seed?: any[],
+     *   externalPalette?: HTMLElement | null,
+     *   savePreview: any
+     * }} opts
+     */
+    const mount = ({host, fields, variables, employees, existing, seed, externalPalette, savePreview}) => {
+        /** @param {string} s @returns {any} */
+        const q = s => host.querySelector(s);
+        const formula = q('#ssVarFormula');
+        const kind = q('#ssVarKind');
+        const formLabel = formula.closest('label');
+        const msg = q('#ssVarsMsg');
+        const available = fields.filter(f => f.type === 'number' || f.key.startsWith('custom:'));
+        const availableKeys = new Set(available.map(f => f.key));
+        const byKey = new Map(fields.map(f => [f.key, f.label]));
+        const varById = new Map(variables.map(v => [v.id, v]));
+        const isFormulaVar = (/** @type {string} */ key) => key.startsWith('custom:') && varById.get(key.slice(7))?.kind === 'formula';
+        const catalog = {fields, variables, resolveField: savePreview.resolveField};
+
+        /** @type {any[]} */
+        let chips = [];
+        let mode = 'visual';
+        /** @type {any} */
+        let dragged = null;
+        let selectedIndex = -1;
+        let editingNumberIndex = -1;
+        let addedIdx = -1;
+        let droppedIdx = -1;
+
+        const initial = existing?.kind === 'formula' ? existing.formula : '';
+        if (seed?.length) {
+            chips = clone(seed);
+            kind.value = 'formula';
+        } else if (initial) {
+            try { chips = CV.formulaToChips(initial, catalog); }
+            catch (_) { mode = 'text'; }
+        }
+
+        const markup = '<div id="ssVarBuilder" class="ss-puz-host" style="display:none;margin-top:10px;min-width:0;max-width:100%">' +
+          '<div role="group" aria-label="Modo de edición" style="display:flex;gap:6px;margin:6px 0;align-items:center;flex-wrap:wrap">' +
+          '<button type="button" class="ss-btn sm" id="ssVarModeVisual">Chips · visual</button>' +
+          '<button type="button" class="ss-btn sm" id="ssVarModeText">Texto avanzado</button>' +
+          '<details class="ss-puz-legend-pop"><summary>¿Cómo encajan las piezas?</summary>' +
+            '<div class="ss-puz-legend-grid">' +
+              '<div><strong>◀ Valor ▶</strong> Puntas salientes (campos, variables, números): encajan dentro de un operador o paréntesis.</div>' +
+              '<div><strong>▷ Operador ◁</strong> Muescas a ambos lados (+, −, ×, ÷): conecta dos valores (o «−» unario al inicio/tras «(»).</div>' +
+              '<div><strong>Reparación 1 clic</strong> Toca <strong>/!\\</strong> en un choque o la ranura punteada para completar sin borrar nada.</div>' +
+            '</div></details></div>' +
+          '<div id="ssVarVisualArea">' +
+            '<div id="ssVarFormulaCanvas" class="ss-puz-canvas ss-puz-scope" role="list" aria-label="Fórmula visual, arrastra o toca los chips" tabindex="0"></div>' +
+            '<div id="ssVarPuzzleDiag" class="ss-puz-diag ok" style="display:none"></div>' +
+            '<p class="ss-hint" style="margin:6px 0"><strong>← Usa las variables de la columna izquierda</strong> (clic o arrástralas aquí). También puedes escribir números, ( ), /, *, −, + y % directo en la fórmula.</p>' +
+            '<div class="ss-puz-pal-head"><span>Operadores rápidos</span></div>' +
+            '<div id="ssVarBuilderPalette" role="group" aria-label="Operadores para la fórmula" ' +
+              'style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0">' +
+              '<label>Valor <input type="number" class="ss-inp" id="ssVarNumberValue" step="any" style="width:105px" value="0"></label>' +
+              '<label class="ss-check"><input type="checkbox" id="ssVarNumberPercent"> %</label>' +
+              '<button type="button" class="ss-btn sm" id="ssVarInsertNumber">Agregar número</button></div></div>' +
+          '<div id="ssVarFormulaSuggestions" style="display:none;max-height:130px;overflow:auto"></div>' +
+          '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+            '<label>Empleado de ejemplo <select class="ss-inp" id="ssVarPreviewEmployee"></select></label>' +
+            '<output id="ssVarPreviewValue" aria-live="polite"></output></div></div>';
+        formLabel.insertAdjacentHTML('beforebegin', markup);
+
+        const box = q('#ssVarBuilder');
+        const openedAt = Date.now();
+        const area = q('#ssVarVisualArea');
+        /** @type {HTMLElement} */
+        const canvas = q('#ssVarFormulaCanvas');
+        /** @type {HTMLElement} */
+        const palette = q('#ssVarBuilderPalette');
+        /** @type {HTMLElement} */
+        const diagEl = q('#ssVarPuzzleDiag');
+        const preview = q('#ssVarPreviewValue');
+        const selector = q('#ssVarPreviewEmployee');
+
+        /** @param {any} ch */
+        const labelOf = ch => ch.kind === 'field' ? byKey.get(ch.key) || ch.key :
+            ch.kind === 'op' ? opSymbol(ch.op) : ch.kind === 'paren' ? ch.paren :
+            ch.kind === 'number' ? String(ch.value) + (ch.percent ? '%' : '') : '?';
+
+        const motion = createMotionController({
+            getContainer: () => canvas,
+            getItems: (_pos, queryStr) => {
+                const qStr = queryStr.trim().toLowerCase();
+                /** @type {Array<{ kind: 'field'|'number', key?: string, value?: number, percent?: boolean, label: string, tag: string, fav: boolean, color: string }>} */
+                let items = available.map((f, idx) => {
+                    const isCustom = f.key.startsWith('custom:');
+                    const fx = isFormulaVar(f.key);
+                    const tag = !isCustom ? 'SA' : (fx ? 'fx' : 'Fija');
+                    return {
+                        kind: 'field',
+                        key: f.key,
+                        label: f.label,
+                        tag,
+                        fav: idx < 3,
+                        color: !isCustom ? '#2563eb' : (fx ? '#4f46e5' : '#059669')
+                    };
+                });
+                if (qStr) {
+                    items = items.filter(it => it.label.toLowerCase().includes(qStr) || String(it.key || '').toLowerCase().includes(qStr) || it.tag.toLowerCase().includes(qStr));
+                }
+                if (qStr && /^\d+(?:[.,]\d+)?%?$/.test(qStr)) {
+                    const pct = qStr.endsWith('%');
+                    const numVal = Number(qStr.replace('%', '').replace(',', '.'));
+                    if (Number.isFinite(numVal)) {
+                        items.unshift({ kind: 'number', value: numVal, percent: pct, label: queryStr.trim(), tag: 'Núm', fav: false, color: '#d97706' });
+                    }
+                }
+                return items;
+            }
+        });
 
         const renderTokens = () => {
-            stopMotionLoops();
+            motion.reset();
             const oldInput = /** @type {HTMLInputElement | null} */ (canvas.querySelector('#ssVarInlineInput'));
             const oldValue = oldInput?.value || '';
             const active = document.activeElement === oldInput;
@@ -503,35 +744,13 @@
 
             let out = '';
             if (info.needsStartVal) {
-                out += buildSlotMarkup('start');
+                out += buildSlotHTML('start', { query: motion.getSlotQuery() });
             }
             chips.forEach((ch, i) => {
                 const clash = info.clashes.get(i);
-                if (clash) {
-                    let trayHtml = '';
-                    let openH = 128;
-                    if (clash.type === 'need-op') {
-                        openH = 128;
-                        trayHtml =
-                          '<button type="button" class="ss-clash-act" data-ins-op="' + i + '|+" title="Insertar +">+</button>' +
-                          '<button type="button" class="ss-clash-act" data-ins-op="' + i + '|-" title="Insertar −">−</button>' +
-                          '<button type="button" class="ss-clash-act" data-ins-op="' + i + '|*" title="Insertar ×">×</button>' +
-                          '<button type="button" class="ss-clash-act" data-ins-op="' + i + '|/" title="Insertar ÷">÷</button>';
-                    } else if (clash.type === 'empty-paren') {
-                        openH = 48;
-                        trayHtml = '<button type="button" class="ss-clash-act danger" data-fix-empty="' + i + '" aria-label="Quitar paréntesis vacío">' + TRASH_SVG + '</button>';
-                    } else {
-                        openH = 48;
-                        trayHtml = '<button type="button" class="ss-clash-act danger" data-fix-rm="' + i + '" aria-label="Quitar pieza sobrante">' + TRASH_SVG + '</button>';
-                    }
-                    out += '<span class="ss-clash-gap"><span class="ss-clash-morph" data-clash-idx="' + i + '" data-open-h="' + openH + '">' +
-                      '<button type="button" class="ss-clash-trigger" data-clash="' + i + '" aria-label="' + html(clash.msg) + '" aria-expanded="false" title="' + html(clash.msg) + '">' + WARN_SVG + '</button>' +
-                      '<span class="ss-clash-tray">' + trayHtml + '</span>' +
-                      '<span class="ss-clash-chosen" aria-hidden="true"></span>' +
-                      '</span></span>';
-                }
+                if (clash) out += buildClashHTML(i, clash);
                 const isUnary = info.unaryIdx.has(i);
-                const shapeCls = pieceShapeCls(ch, isUnary);
+                const shapeCls = pieceShapeClass(ch, { isUnary, isFormulaVar });
                 const joinCls = i === 0 ? '' : (clash ? 'clash-left' : 'fit-left');
                 const badCls = info.badPieces.has(i) ? ' is-bad' : '';
                 const selCls = selectedIndex === i ? ' is-selected' : '';
@@ -544,9 +763,9 @@
                   '</span>';
             });
             if (info.needsEndVal) {
-                out += buildSlotMarkup('end');
+                out += buildSlotHTML('end', { query: motion.getSlotQuery() });
             } else if (info.unclosedParens > 0) {
-                out += '<button type="button" class="ss-close-paren-slot" data-close-paren title="Cerrar paréntesis abierto">espera )</button>';
+                out += buildCloseParenHTML();
             }
             out += '<input id="ssVarInlineInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Escribe números u operadores para crear chips" placeholder="' +
               (chips.length ? '5, +, −, *, /, %, #' : 'Escribe 5, +, -, (, %, #') +
@@ -555,11 +774,9 @@
             canvas.innerHTML = out;
             addedIdx = -1;
             droppedIdx = -1;
-            openClashIdx = -1;
-            slotMenuOpen = false;
             if (info.needsStartVal || info.needsEndVal) {
-                slotTargetPos = info.needsStartVal ? 'start' : 'end';
-                updateSlotListDOM(true);
+                motion.setSlotOpen(false, info.needsStartVal ? 'start' : 'end');
+                motion.refreshSlotList(true);
             }
             if (diagEl) {
                 if (!chips.length) {
@@ -567,11 +784,13 @@
                 } else if (info.errors.length === 0) {
                     diagEl.style.display = 'flex';
                     diagEl.className = 'ss-puz-diag ok';
-                    diagEl.textContent = '✓ Todas las piezas encajan correctamente.';
+                    diagEl.innerHTML = '<span>✓ Todas las piezas encajan · Fórmula válida.</span>' +
+                      '<span class="ss-num" style="font-size:11px;opacity:.9">' + html(chips.map(labelOf).join(' ')) + '</span>';
                 } else {
                     diagEl.style.display = 'flex';
                     diagEl.className = 'ss-puz-diag err';
-                    diagEl.textContent = '⚠ ' + info.errors[0];
+                    diagEl.innerHTML = '<span>✕ ' + html(info.errors[0]) + '</span>' +
+                      '<span style="font-size:11px;opacity:.9">Toca /!\\ o la ranura punteada para reparar en 1 clic.</span>';
                 }
             }
             const input = /** @type {HTMLInputElement | null} */ (canvas.querySelector('#ssVarInlineInput'));
@@ -584,19 +803,10 @@
         };
 
         const renderPalette = () => {
-            const fieldHTML = available.map(f => {
-                const isCustom = f.key.startsWith('custom:');
-                const valText = sampleValueOf(f.key);
-                return '<button type="button" class="ss-puz-pal-var' + (isCustom ? ' is-custom' : '') + '" draggable="true" data-chip-key="' + html(f.key) + '">' +
-                  '<span class="ss-puz-pal-piece">' + html(f.label) + '</span>' +
-                  (valText ? '<span class="ss-puz-pal-val">' + html(valText) + '</span>' : '') +
-                  '</button>';
+            palette.innerHTML = OPS.map(pair => {
+                const shapeCls = pair[1] === '(' ? ' is-lparen' : pair[1] === ')' ? ' is-rparen' : '';
+                return '<button type="button" class="ss-puz-pal-op' + shapeCls + '" draggable="true" data-chip-op="' + html(pair[1]) + '">' + html(pair[0]) + '</button>';
             }).join('');
-            const opsHTML = OPS.map(pair =>
-                '<button type="button" class="ss-puz-pal-op" draggable="true" data-chip-op="' + html(pair[1]) + '">' + html(pair[0]) + '</button>'
-            ).join('');
-            palette.innerHTML = fieldHTML + opsHTML;
-            palette.classList.toggle('hide-vals', hidePaletteVals);
         };
 
         selector.innerHTML = employees.map((e, i) => {
@@ -677,39 +887,6 @@
             renderTokens(); previewValue();
         };
 
-        /** @param {HTMLElement | null} morphEl @param {number} idx @param {string} rawOp */
-        const commitClashOp = (morphEl, idx, rawOp) => {
-            const opChip = makeOp(rawOp);
-            if (!morphEl || isReducedMotion()) {
-                chips.splice(idx, 0, opChip);
-                selectedIndex = -1; editingNumberIndex = -1;
-                renderTokens(); previewValue();
-                return;
-            }
-            const gap = morphEl.closest('.ss-clash-gap');
-            const chosen = morphEl.querySelector('.ss-clash-chosen');
-            if (chosen) chosen.textContent = opSymbol(rawOp);
-            morphEl.classList.remove('is-open');
-            morphEl.classList.add('is-committing');
-            morphEl.style.setProperty('--say', '0');
-            openClashIdx = -1;
-            animateClashHeight(morphEl, 34, {
-                tune: 18,
-                eps: 0.8,
-                keepSayZero: true,
-                onSettled: () => {
-                    morphEl.classList.add('is-morphed');
-                    if (gap) gap.classList.add('is-snapping');
-                    setTimeout(() => {
-                        chips.splice(idx, 0, opChip);
-                        selectedIndex = -1; editingNumberIndex = -1;
-                        addedIdx = -1;
-                        renderTokens(); previewValue();
-                    }, 220);
-                }
-            });
-        };
-
         q('#ssVarModeVisual').addEventListener('click', () => switchMode('visual'));
         const textModeButton = q('#ssVarModeText');
         let textPointerDown = false;
@@ -721,16 +898,6 @@
             textPointerDown = false;
             if (intentional) switchMode('text');
         });
-
-        const togglePalBtn = /** @type {HTMLButtonElement | null} */ (q('#ssVarTogglePalVals'));
-        if (togglePalBtn) {
-            togglePalBtn.addEventListener('click', () => {
-                hidePaletteVals = !hidePaletteVals;
-                palette.classList.toggle('hide-vals', hidePaletteVals);
-                togglePalBtn.setAttribute('aria-pressed', String(!hidePaletteVals));
-                togglePalBtn.textContent = hidePaletteVals ? 'Mostrar valores' : 'Ocultar valores';
-            });
-        }
 
         kind.addEventListener('change', () => {
             if (kind.value === 'formula' && !existing && !seed) mode = 'visual';
@@ -771,7 +938,11 @@
             const insOp = /** @type {HTMLElement | null} */ (target?.closest('[data-ins-op]') || null);
             if (insOp && insOp.dataset.insOp) {
                 const [idxStr, rawOp] = insOp.dataset.insOp.split('|');
-                commitClashOp(/** @type {HTMLElement | null} */ (insOp.closest('.ss-clash-morph')), Number(idxStr), rawOp);
+                motion.commitOpMorph(/** @type {HTMLElement | null} */ (insOp.closest('.ss-clash-morph')), rawOp, () => {
+                    chips.splice(Number(idxStr), 0, makeOp(rawOp));
+                    selectedIndex = -1; editingNumberIndex = -1; addedIdx = -1;
+                    renderTokens(); previewValue();
+                });
                 return;
             }
             const fixRm = /** @type {HTMLElement | null} */ (target?.closest('[data-fix-rm]') || null);
@@ -786,57 +957,43 @@
             }
             const clashBtn = /** @type {HTMLElement | null} */ (target?.closest('[data-clash]') || null);
             if (clashBtn) {
-                const idx = Number(clashBtn.dataset.clash);
-                const morphEl = /** @type {HTMLElement | null} */ (clashBtn.closest('.ss-clash-morph'));
-                const nextIdx = openClashIdx === idx ? -1 : idx;
-                if (slotMenuOpen) setSlotMenuOpen(false);
-                if (morphEl && !isReducedMotion()) {
-                    morphEl.classList.add('is-pressed');
-                    setTimeout(() => {
-                        morphEl.classList.remove('is-pressed');
-                        setOpenClash(nextIdx);
-                    }, 65);
-                } else {
-                    setOpenClash(nextIdx);
-                }
+                motion.toggleClash(/** @type {HTMLElement | null} */ (clashBtn.closest('.ss-clash-morph')));
                 return;
             }
             const closeParenBtn = /** @type {HTMLElement | null} */ (target?.closest('[data-close-paren]') || null);
             if (closeParenBtn) { add(P(')')); return; }
             const slotToggle = /** @type {HTMLElement | null} */ (target?.closest('[data-slot-toggle]') || null);
             if (slotToggle) {
-                const pos = slotToggle.dataset.slotToggle === 'start' ? 'start' : 'end';
-                const switching = slotMenuOpen && pos !== slotTargetPos;
-                slotTargetPos = pos;
-                setSlotMenuOpen(switching ? true : !slotMenuOpen);
+                motion.toggleSlot(slotToggle.dataset.slotToggle === 'start' ? 'start' : 'end');
                 return;
             }
             const slotNav = /** @type {HTMLElement | null} */ (target?.closest('[data-slot-nav]') || null);
             if (slotNav) {
-                rollSlotWheel(slotOffset + (slotNav.dataset.slotNav === 'down' ? 1 : -1));
+                motion.rollWheel(motion.getSlotOffset() + (slotNav.dataset.slotNav === 'down' ? 1 : -1));
                 return;
             }
             const slotGo = /** @type {HTMLElement | null} */ (target?.closest('[data-slot-search-go]') || null);
             if (slotGo) {
-                const first = getFilteredSlotItems()[0];
-                if (first && slotQuery.trim()) {
+                const first = motion.currentItems()[0];
+                if (first && motion.getSlotQuery().trim()) {
                     const item = first.kind === 'field' ? F(String(first.key)) : { kind: 'number', value: first.value, ...(first.percent ? { percent: true } : {}) };
-                    slotQuery = ''; slotOffset = 0;
-                    if (slotTargetPos === 'start') addAtStart(item); else add(item);
+                    const pos = motion.getSlotPos();
+                    motion.clearSlotQuery();
+                    if (pos === 'start') addAtStart(item); else add(item);
                 } else {
-                    const inp = /** @type {HTMLInputElement | null} */ (activeSlotWrap()?.querySelector('[data-slot-search]') || null);
+                    const inp = /** @type {HTMLInputElement | null} */ (motion.activeSlotWrap()?.querySelector('[data-slot-search]') || null);
                     if (inp) inp.focus();
                 }
                 return;
             }
             const slotPick = /** @type {HTMLElement | null} */ (target?.closest('[data-slot-pick]') || null);
             if (slotPick) {
-                const picked = getFilteredSlotItems()[Number(slotPick.dataset.slotPick)];
+                const picked = motion.currentItems()[Number(slotPick.dataset.slotPick)];
                 if (picked) {
                     const item = picked.kind === 'field' ? F(String(picked.key)) : { kind: 'number', value: picked.value, ...(picked.percent ? { percent: true } : {}) };
-                    const pos = slotTargetPos;
-                    slotQuery = ''; slotOffset = 0;
-                    setSlotMenuOpen(false);
+                    const pos = motion.getSlotPos();
+                    motion.clearSlotQuery();
+                    motion.setSlotOpen(false);
                     setTimeout(() => {
                         if (pos === 'start') addAtStart(item); else add(item);
                     }, isReducedMotion() ? 0 : 120);
@@ -858,9 +1015,9 @@
 
         canvas.addEventListener('wheel', e => {
             const target = /** @type {HTMLElement | null} */ (e.target);
-            if (!slotMenuOpen || !target?.closest('.ss-slot-menu')) return;
+            if (!motion.isSlotOpen() || !target?.closest('.ss-slot-menu')) return;
             e.preventDefault();
-            rollSlotWheel(slotOffset + (e.deltaY > 0 ? 1 : -1));
+            motion.rollWheel(motion.getSlotOffset() + (e.deltaY > 0 ? 1 : -1));
         }, { passive: false });
 
         // Arrastre táctil vertical en la rueda de opciones
@@ -868,7 +1025,7 @@
         let wheelDrag = null;
         canvas.addEventListener('pointerdown', e => {
             const target = /** @type {HTMLElement | null} */ (e.target);
-            if (!slotMenuOpen || !target?.closest('.ss-slot-wheel')) return;
+            if (!motion.isSlotOpen() || !target?.closest('.ss-slot-wheel')) return;
             wheelDrag = { y: e.clientY, acc: 0 };
         });
         canvas.addEventListener('pointermove', e => {
@@ -879,7 +1036,7 @@
             const steps = wheelDrag.acc > 0 ? Math.floor(wheelDrag.acc / 26) : Math.ceil(wheelDrag.acc / 26);
             if (steps) {
                 wheelDrag.acc -= steps * 26;
-                rollSlotWheel(slotOffset + steps);
+                motion.rollWheel(motion.getSlotOffset() + steps);
             }
         });
         const stopWheelDrag = () => { wheelDrag = null; };
@@ -891,16 +1048,17 @@
             if (target?.matches('[data-slot-search]')) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    const first = getFilteredSlotItems()[0];
+                    const first = motion.currentItems()[0];
                     if (first) {
                         const item = first.kind === 'field' ? F(String(first.key)) : { kind: 'number', value: first.value, ...(first.percent ? { percent: true } : {}) };
-                        slotQuery = ''; slotOffset = 0;
-                        setSlotMenuOpen(false);
-                        if (slotTargetPos === 'start') addAtStart(item); else add(item);
+                        const pos = motion.getSlotPos();
+                        motion.clearSlotQuery();
+                        motion.setSlotOpen(false);
+                        if (pos === 'start') addAtStart(item); else add(item);
                     }
-                } else if (e.key === 'ArrowDown') { e.preventDefault(); rollSlotWheel(slotOffset + 1); }
-                else if (e.key === 'ArrowUp') { e.preventDefault(); rollSlotWheel(slotOffset - 1); }
-                else if (e.key === 'Escape') { e.preventDefault(); setSlotMenuOpen(false); }
+                } else if (e.key === 'ArrowDown') { e.preventDefault(); motion.rollWheel(motion.getSlotOffset() + 1); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); motion.rollWheel(motion.getSlotOffset() - 1); }
+                else if (e.key === 'Escape') { e.preventDefault(); motion.setSlotOpen(false); }
                 return;
             }
             const el = /** @type {HTMLElement | null} */ (target?.closest('[data-formula-token]') || null);
@@ -956,9 +1114,7 @@
             const target = /** @type {HTMLInputElement | null} */ (e.target);
             if (!target) return;
             if (target.matches('[data-slot-search]')) {
-                slotQuery = target.value;
-                slotOffset = 0;
-                updateSlotListDOM(true);
+                motion.setSlotQuery(target.value);
                 return;
             }
             if (target.id !== 'ssVarInlineInput') return;
@@ -980,70 +1136,66 @@
 
         host.addEventListener('click', e => {
             const target = /** @type {HTMLElement | null} */ (e.target);
-            if (openClashIdx !== -1 && !target?.closest('.ss-clash-morph')) setOpenClash(-1);
-            if (slotMenuOpen && !target?.closest('.ss-slot-wrap')) setSlotMenuOpen(false);
+            if (motion.isClashOpen() && !target?.closest('.ss-clash-morph')) motion.setOpenClashKey('');
+            if (motion.isSlotOpen() && !target?.closest('.ss-slot-wrap')) motion.setSlotOpen(false);
         });
         host.addEventListener('keydown', e => {
             if (e.key === 'Escape') {
-                if (openClashIdx !== -1) { e.stopPropagation(); setOpenClash(-1); }
-                if (slotMenuOpen) { e.stopPropagation(); setSlotMenuOpen(false); }
+                if (motion.isClashOpen()) { e.stopPropagation(); motion.setOpenClashKey(''); }
+                if (motion.isSlotOpen()) { e.stopPropagation(); motion.setSlotOpen(false); }
             }
         });
 
-        // ── Drag & Drop con hueco vivo Poka-Yoke (compatible con HTML5 dragTo y móvil) ──
+        // ── Drag & Drop con indicador zero-shift Poka-Yoke (encaja ✓ / choque !) ──
         /** @param {HTMLElement | null} el */
-        const fromDom = el => el?.dataset?.chipKey ? F(el.dataset.chipKey) :
-            el?.dataset?.chipOp ? makeOp(el.dataset.chipOp) : null;
+        const fromDom = el => {
+            if (!el) return null;
+            if (el.dataset?.chipKey) return availableKeys.has(el.dataset.chipKey) ? F(el.dataset.chipKey) : null;
+            if (el.dataset?.chipOp) return makeOp(el.dataset.chipOp);
+            if (el.dataset?.chipNum !== undefined) {
+                const n = Number(el.dataset.chipNum);
+                if (!Number.isFinite(n)) return null;
+                return { kind: 'number', value: n, ...(el.dataset.chipPct === '1' ? { percent: true } : {}) };
+            }
+            return null;
+        };
         const removeGuide = () => {
             canvas.querySelector('#ssVarDropMarker')?.remove();
             canvas.classList.remove('is-drag-over');
         };
-        /** @param {DragEvent} e */
-        const insertionSlot = e => {
+        /** @param {{ clientX: number, clientY: number }} pt */
+        const insertionSlot = pt => {
             const tokens = Array.from(canvas.querySelectorAll('[data-formula-token]'));
             for (let i = 0; i < tokens.length; i++) {
                 const rect = tokens[i].getBoundingClientRect();
-                if (e.clientY < rect.top || (e.clientY <= rect.bottom && e.clientX <= rect.left + rect.width / 2 + 1)) return i;
+                if (pt.clientY < rect.top || (pt.clientY <= rect.bottom && pt.clientX <= rect.left + rect.width / 2 + 1)) return i;
             }
             return tokens.length;
-        };
-        /** @param {number} slot */
-        const checkDragFits = slot => {
-            if (!dragged) return true;
-            const piece = dragged.src === 'palette' ? dragged.item : chips[dragged.index];
-            if (!piece) return true;
-            const sim = chips.slice();
-            let targetIdx = slot;
-            if (dragged.src === 'token') {
-                sim.splice(dragged.index, 1);
-                if (dragged.index < slot) targetIdx = Math.max(0, slot - 1);
-            }
-            sim.splice(clamp(targetIdx, 0, sim.length), 0, piece);
-            const res = analyzeChips(sim);
-            const checkPos = clamp(targetIdx, 0, sim.length - 1);
-            return !res.clashes.has(checkPos) && !res.clashes.has(checkPos + 1) && !res.badPieces.has(checkPos);
         };
         /** @param {number} slot */
         const showGuide = slot => {
             removeGuide();
             canvas.classList.add('is-drag-over');
-            const fits = checkDragFits(slot);
+            const piece = dragged ? (dragged.src === 'palette' ? dragged.item : chips[dragged.index]) : null;
+            const { fits } = checkDropCompatibility(chips, slot, piece, { fromIdx: dragged?.src === 'token' ? dragged.index : -1 });
             const guide = document.createElement('span');
             guide.id = 'ssVarDropMarker';
             guide.className = 'ss-puz-drop-slot ' + (fits ? 'is-fit' : 'is-clash');
             guide.setAttribute('aria-hidden', 'true');
             guide.title = fits ? 'Encaja aquí' : 'Generará un choque aquí';
             guide.dataset.badge = fits ? 'encaja ✓' : 'choque !';
+            guide.dataset.slot = String(slot);
             const wraps = canvas.querySelectorAll('.ss-puz-token-wrap');
             canvas.insertBefore(guide, wraps[slot] || canvas.querySelector('#ssVarInlineInput'));
         };
         /** @param {DragEvent} e */
         const dragStart = e => {
+            if (kind.value !== 'formula' || mode !== 'visual') return;
             const target = /** @type {HTMLElement | null} */ (e.target);
             const token = /** @type {HTMLElement | null} */ (target?.closest('[data-formula-token]') || null);
             if (token) dragged = {src: 'token', index: Number(token.dataset.formulaToken)};
             else {
-                const item = fromDom(/** @type {HTMLElement | null} */ (target?.closest('[data-chip-key],[data-chip-op]') || null));
+                const item = fromDom(/** @type {HTMLElement | null} */ (target?.closest('[data-chip-key],[data-chip-op],[data-chip-num]') || null));
                 if (item) dragged = {src: 'palette', item};
             }
             if (dragged && e.dataTransfer) {
@@ -1051,17 +1203,10 @@
                 e.dataTransfer.setData('text/plain', 'splitx-formula');
             }
         };
-        const varsList = /** @type {HTMLElement | null} */ (q('#ssVarsList'));
-        if (varsList) {
-            varsList.addEventListener('dragstart', dragStart);
-            varsList.addEventListener('dragend', () => { removeGuide(); dragged = null; });
-            varsList.addEventListener('click', e => {
-                if (kind.value !== 'formula' || mode !== 'visual') return;
-                const target = /** @type {HTMLElement | null} */ (e.target);
-                const chipEl = /** @type {HTMLElement | null} */ (target?.closest('[data-chip-key]') || null);
-                if (!chipEl || !chipEl.dataset.chipKey) return;
-                add(F(chipEl.dataset.chipKey));
-            });
+        const endDrag = () => { removeGuide(); dragged = null; };
+        if (externalPalette) {
+            externalPalette.addEventListener('dragstart', dragStart);
+            externalPalette.addEventListener('dragend', endDrag);
         }
         palette.addEventListener('dragstart', dragStart);
         canvas.addEventListener('dragstart', dragStart);
@@ -1073,11 +1218,7 @@
             const slot = insertionSlot(e);
             dragged.slot = slot;
             const currentMarker = /** @type {HTMLElement | null} */ (canvas.querySelector('#ssVarDropMarker'));
-            if (currentMarker?.dataset.slot !== String(slot)) {
-                showGuide(slot);
-                const nextMarker = /** @type {HTMLElement | null} */ (canvas.querySelector('#ssVarDropMarker'));
-                if (nextMarker) nextMarker.dataset.slot = String(slot);
-            }
+            if (currentMarker?.dataset.slot !== String(slot)) showGuide(slot);
         };
         canvas.addEventListener('dragenter', handleDragHover);
         canvas.addEventListener('dragover', handleDragHover);
@@ -1093,12 +1234,78 @@
             } else move(dragged.index, slot);
             dragged = null;
         });
-        const endDrag = () => { removeGuide(); dragged = null; };
         canvas.addEventListener('dragend', endDrag);
         palette.addEventListener('dragend', endDrag);
         canvas.addEventListener('dragleave', e => {
             if (!canvas.contains(/** @type {Node | null} */ (e.relatedTarget))) removeGuide();
         });
+
+        // Fallback táctil (touch) con ghost elevado para reordenar/arrastrar en pantallas táctiles
+        /** @type {{ src: 'token'|'palette', index?: number, item?: any, startX: number, startY: number, ghost: HTMLElement | null, slot: number } | null} */
+        let touchDrag = null;
+        const onTouchStart = (/** @type {PointerEvent} */ e) => {
+            if (e.pointerType !== 'touch') return;
+            const target = /** @type {HTMLElement | null} */ (e.target);
+            if (target?.closest('.ss-slot-wheel,.ss-slot-menu,.ss-clash-morph')) return;
+            const token = /** @type {HTMLElement | null} */ (target?.closest('#ssVarFormulaCanvas [data-formula-token]') || null);
+            if (token) {
+                const idx = Number(token.dataset.formulaToken);
+                touchDrag = { src: 'token', index: idx, item: chips[idx], startX: e.clientX, startY: e.clientY, ghost: null, slot: idx };
+                return;
+            }
+            const palEl = /** @type {HTMLElement | null} */ (target?.closest('#ssVarBuilderPalette [data-chip-key],#ssVarBuilderPalette [data-chip-op]') || null);
+            const item = fromDom(palEl);
+            if (item) touchDrag = { src: 'palette', item, startX: e.clientX, startY: e.clientY, ghost: null, slot: chips.length };
+        };
+        const onTouchMove = (/** @type {PointerEvent} */ e) => {
+            if (!touchDrag) return;
+            if (!touchDrag.ghost) {
+                if (Math.hypot(e.clientX - touchDrag.startX, e.clientY - touchDrag.startY) < 10) return;
+                const ghost = document.createElement('div');
+                ghost.className = 'ss-drag-ghost ss-puz-scope';
+                ghost.innerHTML = '<span class="ss-puz-piece ' + pieceShapeClass(touchDrag.item, { isFormulaVar }) + '">' + html(labelOf(touchDrag.item)) + '</span>';
+                document.body.appendChild(ghost);
+                touchDrag.ghost = ghost;
+                dragged = touchDrag.src === 'token' ? { src: 'token', index: touchDrag.index } : { src: 'palette', item: touchDrag.item };
+            }
+            touchDrag.ghost.style.left = `${e.clientX}px`;
+            touchDrag.ghost.style.top = `${e.clientY}px`;
+            const rect = canvas.getBoundingClientRect();
+            const near = e.clientX >= rect.left - 32 && e.clientX <= rect.right + 32 && e.clientY >= rect.top - 40 && e.clientY <= rect.bottom + 40;
+            if (near) {
+                const slot = insertionSlot(e);
+                touchDrag.slot = slot;
+                const currentMarker = /** @type {HTMLElement | null} */ (canvas.querySelector('#ssVarDropMarker'));
+                if (currentMarker?.dataset.slot !== String(slot)) showGuide(slot);
+            } else {
+                touchDrag.slot = -1;
+                removeGuide();
+            }
+        };
+        const onTouchEnd = () => {
+            if (!touchDrag) return;
+            const td = touchDrag;
+            touchDrag = null;
+            if (!td.ghost) return;
+            td.ghost.remove();
+            removeGuide();
+            dragged = null;
+            if (td.slot >= 0) {
+                if (td.src === 'palette') {
+                    chips.splice(td.slot, 0, clone(td.item));
+                    selectedIndex = td.slot; editingNumberIndex = -1; droppedIdx = td.slot;
+                    renderTokens(); previewValue();
+                } else if (typeof td.index === 'number') {
+                    move(td.index, td.slot);
+                }
+            } else if (td.src === 'token' && typeof td.index === 'number') {
+                removeToken(td.index);
+            }
+        };
+        host.addEventListener('pointerdown', onTouchStart);
+        host.addEventListener('pointermove', onTouchMove);
+        host.addEventListener('pointerup', onTouchEnd);
+        host.addEventListener('pointercancel', onTouchEnd);
 
         selector.addEventListener('change', () => {
             renderPalette();
@@ -1123,14 +1330,52 @@
             q('#ssVarFormulaSuggestions').style.display = 'none'; previewValue();
         });
 
+        /** @param {any} chip */
+        const insertExternalChip = chip => {
+            if (kind.value !== 'formula') return { ok: false, reason: 'not-formula' };
+            if (!chip) return { ok: false, reason: 'non-numeric' };
+            const valid = (chip.kind === 'field' && availableKeys.has(chip.key)) ||
+                chip.kind === 'op' || chip.kind === 'paren' || chip.kind === 'number';
+            if (!valid) return { ok: false, reason: 'non-numeric' };
+            if (mode === 'visual') {
+                add(chip);
+                return { ok: true };
+            }
+            const token = chip.kind === 'field' ? String(chip.key).replace(/^custom:/, '') :
+                chip.kind === 'op' ? chip.op : chip.kind === 'paren' ? chip.paren :
+                String(chip.value) + (chip.percent ? '%' : '');
+            const sep = formula.value && !/\s$/.test(formula.value) ? ' ' : '';
+            formula.value = formula.value + sep + token;
+            previewValue();
+            return { ok: true };
+        };
+
         renderMode();
         return {
             getFormula: () => textFormula(),
             /** @param {any[]} list */
             setChips: list => { chips = clone(list); mode = 'visual'; renderMode(); },
-            getChips: () => clone(chips)
+            getChips: () => clone(chips),
+            insertExternalChip,
+            isFormulaMode: () => kind.value === 'formula',
+            destroy: () => {
+                motion.stopAll();
+                if (externalPalette) {
+                    externalPalette.removeEventListener('dragstart', dragStart);
+                    externalPalette.removeEventListener('dragend', endDrag);
+                }
+            }
         };
     };
 
-    return { mount, analyzeChips };
+    return {
+        mount,
+        analyzeChips,
+        checkDropCompatibility,
+        pieceShapeClass,
+        buildClashHTML,
+        buildSlotHTML,
+        buildCloseParenHTML,
+        createMotionController
+    };
 });

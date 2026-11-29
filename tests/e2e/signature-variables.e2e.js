@@ -42,7 +42,7 @@ describe('signature table offers the same visual reusable formula tools as envel
             await page.fill('#ssVarLabel','Cinco por ciento bruto');
             await page.selectOption('#ssVarKind','formula');
             assert.equal(await page.locator('#ssVarFormulaCanvas').isVisible(),true);
-            await page.locator('#ssVarBuilderPalette [data-chip-key="gross"]').click();
+            await page.locator('#ssPalette [data-chip-key="gross"]').first().click();
             await page.locator('#ssVarBuilderPalette [data-chip-op="*"]').click();
             await page.fill('#ssVarNumberValue','5');
             await page.check('#ssVarNumberPercent');

@@ -79,4 +79,70 @@ describe('SplitXFormulaBuilder.analyzeChips (Poka-Yoke semantic puzzle)', () => 
         ]);
         assert.equal(emptyParen.clashes.get(1)?.type, 'empty-paren');
     });
+
+    test('supports SheetStudio envelope card leading +/- running modifiers and text bookends', () => {
+        const cardBonus = FB.analyzeChips(
+            [{ kind: 'op', op: '+' }, { kind: 'field', key: 'bonuses' }],
+            { allowLeadingRunningOp: true, allowTextBookends: true }
+        );
+        assert.equal(cardBonus.errors.length, 0);
+        assert.equal(cardBonus.unaryIdx.has(0), true);
+        assert.equal(cardBonus.needsStartVal, false);
+
+        const cardTimes = FB.analyzeChips(
+            [{ kind: 'op', op: '*' }, { kind: 'number', value: 5, percent: true }],
+            { allowLeadingRunningOp: true, allowTextBookends: true }
+        );
+        assert.equal(cardTimes.needsStartVal, true);
+
+        const labeled = FB.analyzeChips(
+            [
+                { kind: 'text', value: 'Total:' },
+                { kind: 'running' },
+                { kind: 'op', op: '+' },
+                { kind: 'number', value: 100 },
+                { kind: 'text', value: 'RD$' }
+            ],
+            { allowLeadingRunningOp: true, allowTextBookends: true }
+        );
+        assert.equal(labeled.errors.length, 0);
+        assert.equal(labeled.coreStart, 1);
+        assert.equal(labeled.coreEnd, 4);
+    });
+
+    test('checkDropCompatibility predicts fit vs clash for insertions and reorders', () => {
+        const twoVals = [
+            { kind: 'field', key: 'gross' },
+            { kind: 'number', value: 5, percent: true }
+        ];
+        assert.equal(FB.checkDropCompatibility(twoVals, 1, { kind: 'op', op: '*' }).fits, true);
+        assert.equal(FB.checkDropCompatibility(twoVals, 1, { kind: 'field', key: 'bonuses' }).fits, false);
+
+        const expr = [
+            { kind: 'field', key: 'gross' },
+            { kind: 'op', op: '+' },
+            { kind: 'field', key: 'bonuses' }
+        ];
+        // Moving bonuses (index 2) next to gross (slot 0) creates two adjacent values -> clash
+        assert.equal(FB.checkDropCompatibility(expr, 0, expr[2], { fromIdx: 2 }).fits, false);
+    });
+
+    test('pieceShapeClass distinguishes parentheses, unary ops, fixed custom vars, and fx vars', () => {
+        const isFormulaVar = key => key === 'custom:bono_fx';
+        assert.equal(FB.pieceShapeClass({ kind: 'paren', paren: '(' }), 'k-lparen');
+        assert.equal(FB.pieceShapeClass({ kind: 'paren', paren: ')' }), 'k-rparen');
+        assert.equal(FB.pieceShapeClass({ kind: 'op', op: '-' }, { isUnary: true }), 'k-op is-unary');
+        assert.equal(FB.pieceShapeClass({ kind: 'field', key: 'custom:transporte' }, { isFormulaVar }), 'k-field is-custom');
+        assert.equal(FB.pieceShapeClass({ kind: 'field', key: 'custom:bono_fx' }, { isFormulaVar }), 'k-field is-fx');
+        assert.equal(FB.pieceShapeClass({ kind: 'running' }), 'k-running');
+    });
+
+    test('shared HTML builders emit zone-scoped Poka-Yoke attributes', () => {
+        const clashHtml = FB.buildClashHTML(1, { type: 'need-op', msg: 'Falta operador' }, { zone: 'insp|A:1:1' });
+        assert.match(clashHtml, /data-puz-zone="insp\|A:1:1"/);
+        assert.match(clashHtml, /data-ins-op="1\|\+"/);
+        const slotHtml = FB.buildSlotHTML('end', { zone: 'insp|B:col:5' });
+        assert.match(slotHtml, /data-slot-toggle="end"/);
+        assert.match(slotHtml, /data-puz-zone="insp\|B:col:5"/);
+    });
 });

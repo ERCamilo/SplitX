@@ -72,7 +72,7 @@
         const state = {
             store: migrateStore(null), sheet: 'A', formulas: false, preview: 0, sel: null, pop: null, drawer: null,
             printing: false, printOpts: { mode: 'all', ids: [], copies: 1 }, folded: {}, query: '', open: Object.assign({}, DEFAULT_OPEN), confirmDelete: false,
-            variableEdit: null, variableDeleteConfirm: null, hidePalVals: false
+            variableEdit: null, variableDeleteConfirm: null, hidePalVals: false, varsOpen: false
         };
         const histories = new Map();
         let employees = []; let engine; let fieldSet; let palette = []; let drag = null; let rz = false; let bound = false;
@@ -235,8 +235,13 @@
             }
             return html;
         };
-        const chipClass = (chip) => (chip.kind === 'field' ? 'k-' + catOf(chip.key)
-            : { op: 'k-op', paren: 'k-op', text: 'k-text', number: 'k-number', running: 'k-running' }[chip.kind]);
+        const isFormulaVar = (key) => typeof key === 'string' && key.startsWith('custom:') &&
+            state.store.variables.some((v) => 'custom:' + v.id === key && v.kind === 'formula');
+        const cellAnalysisOpts = (zone) => ({ allowLeadingRunningOp: String(zone || '').startsWith('A:'), allowTextBookends: true });
+        const chipClass = (chip, opts) => {
+            if (chip.kind === 'field' && chip.as === 'label') return 'k-' + catOf(chip.key) + ' is-label';
+            return FB.pieceShapeClass(chip, { isUnary: !!opts?.isUnary, fieldCategory: catOf, isFormulaVar });
+        };
         const chipLabel = (chip) => {
             switch (chip.kind) {
                 case 'field': { const fd = fieldDef(chip.key); return fd ? fd.label : chip.key; }
@@ -248,11 +253,95 @@
             }
             return '?';
         };
-        const chipHTML = (chip, zone, i) => {
-            const bad = chip.kind === 'field' && !fieldDef(chip.key);
+        const chipHTML = (chip, zone, i, puzOpts) => {
+            const bad = (chip.kind === 'field' && !fieldDef(chip.key)) || !!puzOpts?.isBad;
             const isSel = state.sel && state.sel.zone === zone && state.sel.ci === i;
             const as = chip.kind === 'field' && chip.as === 'label' ? '<span class="as">NOMBRE</span>' : '';
-            return `<span class="ss-chip ${chipClass(chip)}${isSel ? ' is-sel' : ''}${bad ? ' bad' : ''}" draggable="true" tabindex="0" role="button" data-ci="${i}" data-czone="${zone}">${as}${esc(chipLabel(chip))}</span>`;
+            const cls = chipClass(chip, { isUnary: !!puzOpts?.isUnary });
+            const puzCls = puzOpts?.isPuzzle ? ' ss-puz-piece' : '';
+            const joinCls = puzOpts?.joinCls ? ' ' + puzOpts.joinCls : '';
+            return `<span class="ss-chip${puzCls} ${cls}${joinCls}${isSel ? ' is-sel' : ''}${bad ? ' bad is-bad' : ''}" draggable="true" tabindex="0" role="button" data-ci="${i}" data-czone="${zone}">${as}${esc(chipLabel(chip))}</span>`;
+        };
+
+        const parsePuzZone = (raw) => {
+            const s = String(raw || '');
+            const sep = s.indexOf('|');
+            return sep >= 0 ? s.slice(sep + 1) : s;
+        };
+
+        /** Renderiza los chips de una celda; si es numérica, aplica Rompecabezas Semántico Poka-Yoke completo. */
+        const renderCellChipsHTML = (zone, cell, compact) => {
+            if (!cell.chips.length) return '';
+            if (cell.mode !== 'number') return cell.chips.map((c, i) => chipHTML(c, zone, i)).join('');
+            const puzZone = (compact ? 'canvas|' : 'insp|') + zone;
+            const info = FB.analyzeChips(cell.chips, cellAnalysisOpts(zone));
+            let html = '';
+            cell.chips.forEach((c, i) => {
+                if (i === info.coreStart && info.needsStartVal) {
+                    html += FB.buildSlotHTML('start', { zone: puzZone });
+                }
+                const inCore = i >= info.coreStart && i < info.coreEnd;
+                const clash = inCore ? info.clashes.get(i) : null;
+                if (clash) html += FB.buildClashHTML(i, clash, { zone: puzZone, compact });
+                const joinCls = !inCore || i === info.coreStart ? '' : (clash ? 'clash-left' : 'fit-left');
+                html += chipHTML(c, zone, i, {
+                    isPuzzle: inCore,
+                    isUnary: info.unaryIdx.has(i),
+                    isBad: info.badPieces.has(i),
+                    joinCls
+                });
+            });
+            if (info.needsEndVal) html += FB.buildSlotHTML('end', { zone: puzZone });
+            else if (info.unclosedParens > 0) html += FB.buildCloseParenHTML({ zone: puzZone });
+            return html;
+        };
+
+        const studioMotion = FB.createMotionController({
+            getContainer: () => rootEl.querySelector('.ss-body'),
+            getItems: (pos, queryStr, puzZone) => {
+                const zone = parsePuzZone(puzZone);
+                const qStr = queryStr.trim().toLowerCase();
+                const items = [];
+                if (pos === 'start' && String(zone || '').startsWith('A:')) {
+                    items.push({ kind: 'running', label: 'Σ Total hasta ahora', tag: '↑ Acum', fav: true, color: '#059669' });
+                }
+                const numFields = (fieldSet?.fields || []).filter((f) => f.type === 'number' || f.key.startsWith('custom:'));
+                numFields.forEach((f, idx) => {
+                    const isCustom = f.key.startsWith('custom:');
+                    const fx = isFormulaVar(f.key);
+                    const cat = catOf(f.key);
+                    const color = fx ? '#4f46e5' : isCustom ? '#059669' : cat === 'bonus' ? '#047857' : cat === 'deduction' ? '#e11d48' : cat === 'loan' ? '#b45309' : '#2563eb';
+                    const tag = !isCustom ? 'SA' : (fx ? 'fx' : 'Fija');
+                    items.push({ kind: 'field', key: f.key, label: f.label, tag, fav: idx < 3, color });
+                });
+                let filtered = qStr
+                    ? items.filter((it) => it.label.toLowerCase().includes(qStr) || String(it.key || '').toLowerCase().includes(qStr) || it.tag.toLowerCase().includes(qStr))
+                    : items;
+                if (qStr && /^\d+(?:[.,]\d+)?%?$/.test(qStr)) {
+                    const pct = qStr.endsWith('%');
+                    const numVal = Number(qStr.replace('%', '').replace(',', '.'));
+                    if (Number.isFinite(numVal)) {
+                        filtered = [{ kind: 'number', value: numVal, percent: pct, label: queryStr.trim(), tag: 'Núm', fav: false, color: '#d97706' }, ...filtered];
+                    }
+                }
+                return filtered;
+            }
+        });
+
+        const insertSlotPickedChip = (puzZone, pos, picked) => {
+            const zone = parsePuzZone(puzZone);
+            const cell = cellOf(zone);
+            if (!cell || !picked) return;
+            const chip = picked.kind === 'running'
+                ? RUN()
+                : picked.kind === 'field'
+                    ? F(String(picked.key))
+                    : { kind: 'number', value: picked.value, ...(picked.percent ? { percent: true } : {}) };
+            const info = FB.analyzeChips(cell.chips, cellAnalysisOpts(zone));
+            const at = pos === 'start' ? info.coreStart : info.coreEnd;
+            insertChip(zone, chip, at);
+            state.pop = null;
+            touch(EDIT + ' palette');
         };
 
         // Zonas: "A:r:c" (celda de tarjeta) | "B:col:i" | "B:title:i"
@@ -291,13 +380,20 @@
             let acc = 0;
             return cols.slice(0, -1).map((w, i) => {
                 acc += w;
-                return `<span class="ss-rz v" data-resize="ccol:${i}" style="left:${(acc / sumW) * 100}%" title="Arrastra para cambiar el ancho de la columna"></span>`;
+                return `<span class="ss-rz v" draggable="false" data-resize="ccol:${i}" style="left:${(acc / sumW) * 100}%" title="Arrastra para cambiar el ancho de la columna"></span>`;
             }).join('');
         };
-        /** Regla sobre la tarjeta del editor: muestra las columnas y deja cambiar su ancho. */
-        const rulerHTML = (cols, k) => (cols.length > 1
-            ? `<div class="ss-ruler ss-rzhost" style="left:${3 * k}px;right:${3 * k}px">${cols.map((w) => `<span style="flex:${w}">${Math.round((w / cols.reduce((a, b) => a + b, 0)) * 100)}%</span>`).join('')}${colGrips(cols)}</div>`
-            : '');
+        /** Regla sobre la tarjeta del editor: muestra columnas, permite arrastrarlas para cambiar de posición y redimensionarlas. */
+        const rulerHTML = (cols, k) => {
+            if (cols.length <= 1) return '';
+            const sum = cols.reduce((a, b) => a + b, 0);
+            return `<div class="ss-ruler ss-rzhost" style="left:${3 * k}px;right:${3 * k}px">${cols.map((w, i) =>
+                `<span class="ss-rcol" style="flex:${w}" data-cardcol="${i}" title="Arrastra para cambiar de posición la columna ${i + 1}">` +
+                `<button type="button" class="ss-rcol-btn" data-act="cardcol-move" data-v="${i}:-1" ${i === 0 ? 'disabled' : ''} aria-label="Mover columna ${i + 1} a la izquierda" title="Mover izquierda">←</button>` +
+                `<span class="ss-rcol-lbl"><span class="ss-rcol-grip" aria-hidden="true">⋮⋮</span> ${Math.round((w / sum) * 100)}%</span>` +
+                `<button type="button" class="ss-rcol-btn" data-act="cardcol-move" data-v="${i}:1" ${i === cols.length - 1 ? 'disabled' : ''} aria-label="Mover columna ${i + 1} a la derecha" title="Mover derecha">→</button>` +
+                `</span>`).join('')}${colGrips(cols)}</div>`;
+        };
         /** Asas sobre la primera tarjeta de la vista previa: columnas y esquina para el tamaño. */
         const cardGrips = (k) => `<div class="ss-grips"><div class="ss-rzhost" style="position:absolute;top:0;bottom:0;left:${3 * k}px;right:${3 * k}px">${colGrips(tpl().columns)}</div>
             <span class="ss-rz corner" data-resize="card" title="Arrastra para cambiar el tamaño de la tarjeta"></span></div>`;
@@ -452,96 +548,117 @@
                 return Number.isFinite(n) ? fmt(n) : '';
             } catch (_) { return ''; }
         };
+        const isFormulaAllowedChip = (chip) => {
+            if (!chip) return false;
+            if (chip.kind === 'op' || chip.kind === 'paren' || chip.kind === 'number') return true;
+            if (chip.kind === 'field' && chip.key) {
+                if (chip.key.startsWith('custom:')) return true;
+                const f = fieldDef(chip.key);
+                return !!f && f.type === 'number';
+            }
+            return false;
+        };
+        const chipDataAttrs = (chip) => {
+            if (!chip) return '';
+            if (chip.kind === 'field' && chip.key) return ` data-chip-key="${esc(chip.key)}"`;
+            if (chip.kind === 'op' && chip.op) return ` data-chip-op="${esc(chip.op)}"`;
+            if (chip.kind === 'paren' && chip.paren) return ` data-chip-op="${esc(chip.paren)}"`;
+            if (chip.kind === 'number') return ` data-chip-num="${esc(chip.value)}"${chip.percent ? ' data-chip-pct="1"' : ''}`;
+            return '';
+        };
         const renderPalette = () => {
             const el = $('#ssPalette');
             if (!el) return;
             const q = state.query;
             const used = usedFieldKeys();
+            const varsMode = !!state.varsOpen;
             const groups = [];
             const add = (name, item, i) => {
                 let g = groups.find((x) => x.name === name);
                 if (!g) groups.push((g = { name, items: [] }));
                 const liveVal = samplePaletteVal(item);
                 const isUsed = item.chip?.kind === 'field' && used.has(item.chip.key);
-                g.items.push(`<span class="ss-pal-item"><span class="ss-chip ${chipClass(item.chip)}" draggable="true" tabindex="0" role="button" data-pi="${i}" title="Arrástralo a la tarjeta o tócalo para agregarlo a la celda seleccionada">${esc(item.label)}${isUsed ? '<span class="ss-pal-used" title="En uso en esta plantilla"></span>' : ''}</span>${liveVal ? `<span class="ss-pal-live">${esc(liveVal)}</span>` : ''}</span>`);
+                const dimCls = varsMode && !isFormulaAllowedChip(item.chip) ? ' is-dimmed' : '';
+                const title = varsMode
+                    ? (isFormulaAllowedChip(item.chip) ? 'Clic o arrastra a la fórmula de la derecha' : 'Solo campos numéricos y operadores se usan en fórmulas')
+                    : 'Arrástralo a la tarjeta o tócalo para agregarlo a la celda seleccionada';
+                let actionsHtml = '';
+                if (name === 'Variables propias' && item.chip?.kind === 'field' && String(item.chip.key || '').startsWith('custom:')) {
+                    const vid = item.chip.key.slice(7);
+                    const confirming = state.variableDeleteConfirm === vid;
+                    const editing = state.variableEdit === vid && varsMode;
+                    actionsHtml = `<span class="ss-pal-var-acts">` +
+                      `<button type="button" class="ss-pal-act${editing ? ' is-active' : ''}" data-act="vars-edit" data-v="${esc(vid)}" title="Editar «${esc(item.label)}»" aria-label="Editar ${esc(item.label)}">✎</button>` +
+                      `<button type="button" class="ss-pal-act${confirming ? ' danger' : ''}" data-act="vars-delete" data-v="${esc(vid)}" title="${confirming ? 'Confirmar eliminación' : 'Eliminar «' + esc(item.label) + '»'}" aria-label="${confirming ? 'Confirmar eliminar ' + esc(item.label) : 'Eliminar ' + esc(item.label)}">${confirming ? 'Confirmar' : '×'}</button>` +
+                      `</span>`;
+                }
+                g.items.push(`<span class="ss-pal-item${dimCls}"><span class="ss-chip ${chipClass(item.chip)}" draggable="true" tabindex="0" role="button" data-pi="${i}"${chipDataAttrs(item.chip)} title="${title}">${esc(item.label)}${isUsed ? '<span class="ss-pal-used" title="En uso en esta plantilla"></span>' : ''}</span>${liveVal ? `<span class="ss-pal-live">${esc(liveVal)}</span>` : ''}${actionsHtml}</span>`);
             };
             if (!q) state.store.recent.forEach((sig) => { const i = palette.findIndex((p) => p.sig === sig); if (i >= 0) add('Usados recientemente', palette[i], i); });
             palette.forEach((p, i) => { if (paletteMatches(p.label, q)) add(p.group, p, i); });
             el.classList.toggle('hide-pal-vals', !!state.hidePalVals);
+            el.classList.toggle('is-vars-active', varsMode);
             el.innerHTML = `<button type="button" class="ss-btn primary" id="ssVarsBtn" data-act="vars-open" style="width:100%">+ Variables propias (${state.store.variables.length})</button>
+              ${varsMode ? '<div class="ss-pal-vars-cue">Clic o arrastra variables a la fórmula →</div>' : ''}
               <div class="ss-pal-toolbar"><div class="ss-search"><input id="ssSearch" class="ss-inp" type="search" placeholder="Buscar chip…" value="${esc(q)}" data-bind="query" aria-label="Buscar chip"></div>
-              <button type="button" class="ss-pal-val-btn" data-act="toggle-pal-vals" title="${state.hidePalVals ? 'Mostrar valores en vivo' : 'Ocultar valores en vivo'}">${state.hidePalVals ? 'Ver $' : 'Ocultar $'}</button></div>
+              <button type="button" class="ss-pal-val-btn" data-act="toggle-pal-vals" aria-pressed="${!state.hidePalVals}" title="${state.hidePalVals ? 'Mostrar valores en vivo' : 'Ocultar valores en vivo'}">${state.hidePalVals ? '👁 Ver $' : '🙈 Ocultar $'}</button></div>
               ${groups.length ? groups.map((g) => `<details class="ss-group" data-group="${esc(g.name)}" ${q || state.open[g.name] ? 'open' : ''}>
                 <summary>${esc(g.name)} <span class="count">${g.items.length}</span></summary><div class="ss-chips">${g.items.join('')}</div></details>`).join('')
                     : '<p class="ss-hint">Ningún chip coincide.</p>'}
-              <p class="ss-hint" style="margin-top:auto">Suelta un campo <strong>sobre la tarjeta</strong> para crear su fila completa, o <strong>dentro de una celda</strong> para armar una fórmula.</p>`;
+              <p class="ss-hint" style="margin-top:auto">${varsMode ? 'Usa esta columna para insertar o arrastrar variables en tu fórmula sin duplicar listas.' : 'Suelta un campo <strong>sobre la tarjeta</strong> para crear su fila completa, o <strong>dentro de una celda</strong> para armar una fórmula.'}</p>`;
         };
 
 
         // Las variables son locales a la impresión; jamás se escriben en la nómina original.
         const employeeVarId = (e) => e.employeeNumber != null ? String(e.employeeNumber) : e.id != null ? 'id:' + e.id : null;
         const renderVariablesDialog = () => {
+            if (formulaBuilder && typeof formulaBuilder.destroy === 'function') formulaBuilder.destroy();
+            const body = $('.ss-body');
             let host = $('#ssVarsDialog');
             if (!host) {
                 host = document.createElement('div');
                 host.id = 'ssVarsDialog';
-                rootEl.appendChild(host);
+                host.className = 'ss-col ss-vars-dock';
+                (body || rootEl).appendChild(host);
+            } else if (body && host.parentElement !== body) {
+                body.appendChild(host);
             }
+            state.varsOpen = true;
+            if (body) body.classList.add('vars-open');
             const current = state.store.variables.find(v => v.id === state.variableEdit);
             const options = employees.filter(e => employeeVarId(e)).map(e =>
                 `<option value="${esc(employeeVarId(e))}">${esc(e.employeeNumber || e.name)} · ${esc(e.name)}</option>`).join('');
-            host.innerHTML = `<div style="position:fixed;inset:0;z-index:85;background:rgba(15,23,42,.62);display:flex;justify-content:center;align-items:center;padding:16px">
-              <section role="dialog" aria-modal="true" aria-label="Variables personalizadas" style="background:var(--surface,#fff);color:var(--fg,#1e293b);width:min(940px,100%);max-height:92vh;overflow:auto;border-radius:15px;border:1px solid var(--border,#ddd);padding:18px;box-shadow:0 12px 36px #0003">
-                <div class="ss-row-btns"><h2 style="font-size:18px;margin:0">Variables propias para impresión</h2><div class="ss-grow"></div><button class="ss-btn" data-act="vars-close" type="button">Cerrar ✕</button></div>
-                <p class="ss-hint">Úsalas en sobres y hojas de firmas. No modifican los importes originales de SA. Puedes combinarlas con campos importados en fórmulas.</p>
-                <div class="ss-vars-grid">
-                  <div class="ss-vars-col-list">
-                    <h3 style="margin:0 0 8px;font-size:13px;color:var(--muted,#64748b)">Guardadas (${state.store.variables.length})</h3>
-                    <div id="ssVarsList" style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow:auto">
-                      ${state.store.variables.length ? state.store.variables.map(v => {
-                    const liveVal = samplePaletteVal({ chip: { kind: 'field', key: 'custom:' + v.id } });
-                    return `<div class="ss-row-btns" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:6px 0;gap:6px">
-                          <div style="min-width:0;display:flex;flex-direction:column;gap:2px">
-                            <button type="button" class="ss-vars-drag-chip" draggable="true" data-chip-key="custom:${esc(v.id)}" title="Arrastra a la fórmula o haz clic para usar «${esc(v.label)}»">
-                              <span class="ss-vars-drag-piece">${esc(v.label)}</span>
-                              ${liveVal ? `<span class="ss-vars-drag-val">${esc(liveVal)}</span>` : ''}
-                            </button>
-                            <small style="color:var(--muted,#64748b);font-size:10.5px">(${esc(v.id)}) · ${v.kind === 'formula' ? 'Fórmula' : 'Número'}${Object.keys(v.overrides || {}).length ? ' · ' + Object.keys(v.overrides).length + ' exc.' : ''}</small>
-                          </div>
-                          <span style="flex:none"><button class="ss-btn sm" data-act="vars-edit" data-v="${esc(v.id)}" type="button">Editar</button>
-                          <button class="ss-btn sm ${state.variableDeleteConfirm === v.id ? 'danger' : ''}" data-act="vars-delete" data-v="${esc(v.id)}" type="button">${state.variableDeleteConfirm === v.id ? 'Confirmar' : 'Eliminar'}</button></span>
-                        </div>`;
-                }).join('') : '<p class="ss-hint">Todavía no hay variables creadas.</p>'}
-                    </div>
+            host.innerHTML = `<section class="ss-vars-panel" role="dialog" aria-label="Variables personalizadas">
+                <div class="ss-row-btns"><h2 style="font-size:18px;margin:0">${current ? 'Editar variable propia' : 'Variables propias para impresión'}</h2><div class="ss-grow"></div><button class="ss-btn" data-act="vars-close" type="button">Cerrar ✕</button></div>
+                <p class="ss-hint">Úsalas en sobres y hojas de firmas. No modifican los importes originales de SA. Toma cualquier variable desde la columna izquierda para armar fórmulas.</p>
+                <div class="ss-vars-col-form" style="margin-top:10px">
+                  <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
+                    <label>ID<input id="ssVarId" class="ss-inp" placeholder="transporte" maxlength="32" value="${esc(current?.id || '')}" ${current ? 'readonly' : ''}></label>
+                    <label>Nombre<input id="ssVarLabel" class="ss-inp" maxlength="60" placeholder="Transporte" value="${esc(current?.label || '')}"></label>
+                    <label>Tipo<select id="ssVarKind" class="ss-inp"><option value="fixed" ${current?.kind !== 'formula' ? 'selected' : ''}>Número</option><option value="formula" ${current?.kind === 'formula' ? 'selected' : ''}>Fórmula</option></select></label>
+                    <label id="ssVarFixedValueWrap">Valor general<input id="ssVarValue" type="number" step="any" class="ss-inp" value="${current?.kind === 'fixed' ? esc(current.value) : '0'}"></label>
                   </div>
-                  <div class="ss-vars-col-form">
-                    <h3 style="margin:0 0 8px;font-size:14px">${current ? 'Editar variable' : 'Crear variable'}</h3>
-                    <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
-                      <label>ID<input id="ssVarId" class="ss-inp" placeholder="transporte" maxlength="32" value="${esc(current?.id || '')}" ${current ? 'readonly' : ''}></label>
-                      <label>Nombre<input id="ssVarLabel" class="ss-inp" maxlength="60" placeholder="Transporte" value="${esc(current?.label || '')}"></label>
-                      <label>Tipo<select id="ssVarKind" class="ss-inp"><option value="fixed" ${current?.kind !== 'formula' ? 'selected' : ''}>Número</option><option value="formula" ${current?.kind === 'formula' ? 'selected' : ''}>Fórmula</option></select></label>
-                      <label id="ssVarFixedValueWrap">Valor general<input id="ssVarValue" type="number" step="any" class="ss-inp" value="${current?.kind === 'fixed' ? esc(current.value) : '0'}"></label>
-                    </div>
-                    <label style="display:block;margin-top:8px">Fórmula (si seleccionas «Fórmula»)<input id="ssVarFormula" class="ss-inp" style="width:100%" maxlength="180" placeholder="gross * 5% + transporte" value="${esc(current?.formula || '')}"></label>
-                    <p id="ssVarFormulaHint" class="ss-hint">Campos disponibles: gross (bruto), days (días), dailyRate (tarifa), bonuses y cualquier variable propia por su ID. Operadores: + − × ÷ ( ) y %.</p>
-                    <div id="ssVarOverridesWrap">
-                    <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px">
-                      <label>Empleado (excepción opcional)<select id="ssVarEmployee" class="ss-inp"><option value="">Valor general</option>${options}</select></label>
-                      <label>Valor para ese empleado<input id="ssVarOverride" type="number" step="any" class="ss-inp" placeholder="Sin excepción"></label>
-                    </div>
-                    <p class="ss-hint">Las excepciones se aplican a variables de tipo Número y se asocian al número del empleado (o ID local si no tiene número).</p>
-                    </div>
-                    <p id="ssVarsMsg" role="alert" style="color:var(--err,#b91c1c);font-size:12px;min-height:18px;margin:8px 0"></p>
-                    <div class="ss-row-btns" style="justify-content:flex-end">
-                      ${current ? '<button class="ss-btn" data-act="vars-new" type="button">Nueva variable</button>' : ''}
-                      <button class="ss-btn primary" data-act="vars-save" type="button">${current ? 'Guardar cambios' : 'Crear variable'}</button>
-                    </div>
+                  <label style="display:block;margin-top:8px">Fórmula (si seleccionas «Fórmula»)<input id="ssVarFormula" class="ss-inp" style="width:100%" maxlength="180" placeholder="gross * 5% + transporte" value="${esc(current?.formula || '')}"></label>
+                  <p id="ssVarFormulaHint" class="ss-hint">Campos disponibles: gross (bruto), days (días), dailyRate (tarifa), bonuses y cualquier variable propia por su ID. Operadores: + − × ÷ ( ) y %.</p>
+                  <div id="ssVarOverridesWrap">
+                  <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px">
+                    <label>Empleado (excepción opcional)<select id="ssVarEmployee" class="ss-inp"><option value="">Valor general</option>${options}</select></label>
+                    <label>Valor para ese empleado<input id="ssVarOverride" type="number" step="any" class="ss-inp" placeholder="Sin excepción"></label>
+                  </div>
+                  <p class="ss-hint">Las excepciones se aplican a variables de tipo Número y se asocian al número del empleado (o ID local si no tiene número).</p>
+                  </div>
+                  <p id="ssVarsMsg" role="alert" style="color:var(--err,#b91c1c);font-size:12px;min-height:18px;margin:8px 0"></p>
+                  <div class="ss-row-btns" style="justify-content:flex-end">
+                    ${current ? '<button class="ss-btn" data-act="vars-new" type="button">Nueva variable</button>' : ''}
+                    <button class="ss-btn primary" data-act="vars-save" type="button">${current ? 'Guardar cambios' : 'Crear variable'}</button>
                   </div>
                 </div>
-              </section></div>`;
+              </section>`;
+            renderPalette();
             formulaBuilder = FB.mount({
                 host, fields: fieldSet.fields, variables: state.store.variables,
                 employees, existing: current, seed: variableSeedChips,
+                externalPalette: $('#ssPalette'),
                 savePreview: {
                     resolveField: fieldSet.resolveField,
                     createFieldSet: (defs) => CV.createFieldSet(defs,
@@ -550,8 +667,19 @@
             });
             variableSeedChips = null;
         };
-        const closeVariablesDialog = () => { $('#ssVarsDialog')?.remove(); formulaBuilder = null; variableSeedChips = null; state.variableEdit = null; state.variableDeleteConfirm = null; };
-        const variableError = message => { const el = $('#ssVarsMsg'); if (el) el.textContent = message; };
+        const closeVariablesDialog = () => {
+            if (formulaBuilder && typeof formulaBuilder.destroy === 'function') formulaBuilder.destroy();
+            $('#ssVarsDialog')?.remove();
+            $('.ss-body')?.classList.remove('vars-open');
+            formulaBuilder = null; variableSeedChips = null;
+            state.varsOpen = false; state.variableEdit = null; state.variableDeleteConfirm = null;
+            renderPalette();
+        };
+        const variableError = message => {
+            const el = $('#ssVarsMsg');
+            if (el) el.textContent = message;
+            else toast(message);
+        };
         const saveVariable = () => {
             try {
                 const enteredId = $('#ssVarId').value.trim();
@@ -595,16 +723,19 @@
         const cellHTML = (zone, cell, res, k) => {
             const isSel = state.sel && state.sel.zone === zone;
             const inTable = zone.startsWith('B:col');
-            // En la tabla las celdas son angostas: sus chips se editan en el panel derecho.
+            // En Tarjeta se muestran chips Poka-Yoke al seleccionar o en "Ver fórmulas"; en Hoja de firmas al activar "Ver fórmulas" (y siempre en el panel derecho) para no desbordar columnas angostas en "Ver datos".
             const showChips = state.formulas || (isSel && !inTable);
+            const isNumFormula = showChips && cell.mode === 'number';
+            const info = isNumFormula && cell.chips.length ? FB.analyzeChips(cell.chips, cellAnalysisOpts(zone)) : null;
+            const statusCls = info ? (info.errors.length ? ' is-puz-err' : (cell.chips.length > 1 ? ' is-puz-ok' : '')) : '';
             const empty = inTable && !state.formulas ? '&nbsp;' : '<span class="empty">vacía</span>';
             const inner = showChips
-                ? (cell.chips.map((c, i) => chipHTML(c, zone, i)).join('') || '<span class="empty">vacía</span>')
+                ? (renderCellChipsHTML(zone, cell, true) || '<span class="empty">vacía</span>')
                 : (cell.chips.length ? outHTML(res, cell, k, zone.startsWith('A:') ? cardFontPt(tpl()) : undefined) : empty);
-            // En la vista de fórmulas los chips siguen la alineación de la celda, como el resultado impreso.
-            const align = cell.align || (cell.mode === 'number' ? 'right' : 'left');
+            // En la vista de fórmulas de tabla alineamos a la izquierda para evitar cortes; en tarjeta seguimos la alineación de la celda.
+            const align = inTable && state.formulas ? 'left' : (cell.align || (cell.mode === 'number' ? 'right' : 'left'));
             const justify = showChips ? `justify-content:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[align]}` : '';
-            return `<div class="ss-cell${isSel && state.sel.ci == null ? ' sel' : ''}${showChips ? ' chipview' : ''}" data-zone="${zone}" tabindex="0" role="button" aria-label="Celda" style="${justify}">${inner}</div>`;
+            return `<div class="ss-cell${isSel && state.sel.ci == null ? ' sel' : ''}${showChips ? ' chipview' : ''}${isNumFormula ? ' ss-puz-scope ss-puz-compact' : ''}${statusCls}" data-zone="${zone}" tabindex="0" role="button" aria-label="Celda" style="${justify}">${inner}</div>`;
         };
 
         /** Miniatura de la primera hoja en la esquina del lienzo: un clic lleva a Imprimir. */
@@ -630,6 +761,7 @@
             el.appendChild(thumb);
         };
         const renderCanvas = () => {
+            studioMotion.stopAll();
             renderCanvasBody();
             renderThumb();
         };
@@ -651,10 +783,17 @@
                 const k = Math.min(4.2, avail / lay.cardWidth);
                 const res = engine.evaluateRows(t.rows, rec, ctx);
                 const rowSel = state.sel && state.sel.zone.startsWith('A:') ? zoneIndex(state.sel.zone, 1) : -1;
+                const cardColsStyle = state.formulas && t.columns.length === 2 ? 'minmax(130px, 1fr) minmax(240px, 2fr)' : gridCols(t.columns);
                 const rows = t.rows.map((row, r) => `
                     <div class="ss-insert" data-insert="${r}" style="height:${r ? 0.6 * k : 0}px"></div>
-                    <div class="ss-erow${row.lineAbove ? ' line' : ''}${r % 2 ? ' alt' : ''}${res[r].hidden && !state.formulas ? ' ghost' : ''}${rowSel === r ? ' row-sel' : ''}" data-row="${r}" style="grid-template-columns:${gridCols(t.columns)}">
-                      <span class="ss-handle" draggable="true" data-rowdrag="${r}" title="Arrastra para mover la fila" aria-hidden="true">⋮⋮</span>
+                    <div class="ss-erow${row.lineAbove ? ' line' : ''}${r % 2 ? ' alt' : ''}${res[r].hidden && !state.formulas ? ' ghost' : ''}${rowSel === r ? ' row-sel' : ''}" data-row="${r}" style="grid-template-columns:${cardColsStyle}">
+                      <span class="ss-row-rail">
+                        <span class="ss-handle" data-rowdrag="${r}" title="Arrastra para mover la fila ${r + 1}" aria-label="Arrastrar fila ${r + 1}">⋮⋮</span>
+                        <span class="ss-row-nudge">
+                          <button type="button" class="ss-nudge-btn" data-act="row-move" data-v="${r}:-1" ${r === 0 ? 'disabled' : ''} title="Subir fila (Alt+↑)" aria-label="Subir fila ${r + 1}">↑</button>
+                          <button type="button" class="ss-nudge-btn" data-act="row-move" data-v="${r}:1" ${r === t.rows.length - 1 ? 'disabled' : ''} title="Bajar fila (Alt+↓)" aria-label="Bajar fila ${r + 1}">↓</button>
+                        </span>
+                      </span>
                       ${row.cells.map((cell, c) => cellHTML(`A:${r}:${c}`, cell, res[r].cells[c], k)).join('')}
                       <button class="ss-rowmenu" type="button" data-pop="row" data-v="${r}" id="ssRowMenu${r}" aria-label="Opciones de la fila ${r + 1}">⋯</button>
                       ${res[r].hidden && !state.formulas ? '<span class="ss-ghost-tag">oculta para este empleado</span>' : ''}
@@ -703,12 +842,20 @@
                 const titleRes = engine.evaluateRows(t.title.map((c) => ({ cells: [c] })), rec, ctx);
                 const colSel = state.sel && state.sel.zone.startsWith('B:col') ? zoneIndex(state.sel.zone, 2) : -1;
                 const titleSel = state.sel && state.sel.zone.startsWith('B:title') ? zoneIndex(state.sel.zone, 2) : -1;
-                const titles = t.title.map((c, i) => `<div class="ss-tline${titleSel === i ? ' row-sel' : ''}">${cellHTML(`B:title:${i}`, c, titleRes[i].cells[0], k)}
+                const titles = t.title.map((c, i) => `<div class="ss-tline${titleSel === i ? ' row-sel' : ''}" data-title-row="${i}">
+                    <span class="ss-row-rail ss-title-rail">
+                      <span class="ss-handle" data-titledrag="${i}" title="Arrastra para mover esta línea del encabezado" aria-label="Arrastrar línea ${i + 1}">⋮⋮</span>
+                      <span class="ss-row-nudge">
+                        <button type="button" class="ss-nudge-btn" data-act="title-move" data-v="${i}:-1" ${i === 0 ? 'disabled' : ''} title="Subir línea" aria-label="Subir línea ${i + 1}">↑</button>
+                        <button type="button" class="ss-nudge-btn" data-act="title-move" data-v="${i}:1" ${i === t.title.length - 1 ? 'disabled' : ''} title="Bajar línea" aria-label="Bajar línea ${i + 1}">↓</button>
+                      </span>
+                    </span>
+                    ${cellHTML(`B:title:${i}`, c, titleRes[i].cells[0], k)}
                     <button class="ss-rowmenu" type="button" data-pop="title" data-v="${i}" id="ssTitleMenu${i}" aria-label="Opciones de la línea ${i + 1}">⋯</button></div>`).join('');
                 const sumW = t.columns.reduce((s, c) => s + (c.width || 1), 0);
                 const cells = t.columns.map((c) => c.cell);
                 const grip = (i) => (i < t.columns.length - 1 ? `<span class="ss-rz" draggable="false" data-resize="tcol:${i}" title="Arrastra para cambiar el ancho"></span>` : '');
-                const head = `<thead><tr>${t.columns.map((c, i) => `<th class="${c.border === 'none' ? 'b-none' : 'b-all'}${colSel === i ? ' col-sel' : ''}" draggable="true" data-coldrag="${i}" data-colpick="B:col:${i}" style="text-align:${c.cell.align || (c.cell.mode === 'number' ? 'right' : 'left')}" title="Clic para editar · arrastra para mover">${esc(c.header) || '<span style="opacity:.5">(sin título)</span>'}${grip(i)}</th>`).join('')}</tr></thead>`;
+                const head = `<thead><tr>${t.columns.map((c, i) => `<th class="${c.border === 'none' ? 'b-none' : 'b-all'}${colSel === i ? ' col-sel' : ''}" data-coldrag="${i}" data-colidx="${i}" data-colpick="B:col:${i}" style="text-align:${c.cell.align || (c.cell.mode === 'number' ? 'right' : 'left')}" title="Clic para editar · arrastra para cambiar de posición"><span class="ss-th-inner"><span class="ss-col-grip" aria-hidden="true">⋮⋮</span><span class="ss-th-lbl">${esc(c.header) || '<span style="opacity:.5">(sin título)</span>'}</span><span class="ss-col-nudge"><button type="button" class="ss-nudge-btn" data-act="col-move-idx" data-v="${i}:-1" ${i === 0 ? 'disabled' : ''} title="Mover columna izquierda (Alt+←)" aria-label="Mover columna ${i + 1} a la izquierda">←</button><button type="button" class="ss-nudge-btn" data-act="col-move-idx" data-v="${i}:1" ${i === t.columns.length - 1 ? 'disabled' : ''} title="Mover columna derecha (Alt+→)" aria-label="Mover columna ${i + 1} a la derecha">→</button></span></span>${grip(i)}</th>`).join('')}</tr></thead>`;
                 const sample = state.formulas ? first.slice(0, 1) : first.slice(0, 5);
                 const body = sample.map(({ record, ctx: cx }, ri) => {
                     const res = engine.evaluateRows([{ cells }], record, cx)[0].cells;
@@ -716,16 +863,17 @@
                         const cls = `${c.border === 'sign' ? `b-sign sl-${tableOptions(t.options).signLine}` : c.border === 'none' ? 'b-none' : 'b-all'}${colSel === i ? ' col-sel' : ''}`;
                         const zone = `B:col:${i}`;
                         const content = ri === 0 || state.formulas ? cellHTML(zone, c.cell, res[i], k) : `<div data-colpick="${zone}" style="cursor:pointer">${c.cell.chips.length ? outHTML(res[i], c.cell, k) : '&nbsp;'}</div>`;
-                        return `<td class="${cls}">${content}${c.border === 'sign' ? '<div class="sline"></div>' : ''}</td>`;
+                        return `<td class="${cls}" data-colidx="${i}">${content}${c.border === 'sign' ? '<div class="sline"></div>' : ''}</td>`;
                     }).join('')}</tr>`;
                 }).join('');
+                const colgroupHTML = state.formulas ? '' : `<colgroup>${t.columns.map((c) => `<col style="width:${((c.width || 1) / sumW) * 100}%">`).join('')}</colgroup>`;
                 el.innerHTML = `${tools}
                   <div class="ss-stage">
                     <div class="ss-paper ss-sheetedit${state.formulas ? ' formulas' : ''}${state.store.colors ? '' : ' mono-ink'}" style="${state.formulas ? 'min-width' : 'width'}:${g.pageWidth * k}px;font-size:${9 * PT_MM * k}px">
                       <div class="ss-titles"><div class="ss-titlewrap">${state.store.logo ? `<img src="${esc(state.store.logo)}" alt="Logo" style="width:${18 * k}px;height:${18 * k}px;filter:${logoFilter(tableOptions(t.options).logoStyle)}">` : ''}<div>${titles}</div></div>
                         <div class="ss-dropzone" data-insert-title="end" style="margin-top:4px;padding:6px">Suelta un campo aquí para agregar una línea al encabezado <button class="ss-btn sm" type="button" data-act="add-title">+ Línea</button></div>
                       </div>
-                      <div class="ss-sigedit"><table class="ss-sig"><colgroup>${t.columns.map((c) => `<col style="width:${((c.width || 1) / sumW) * 100}%">`).join('')}</colgroup>${head}<tbody>${body}</tbody></table>
+                      <div class="ss-sigedit"><table class="ss-sig">${colgroupHTML}${head}<tbody>${body}</tbody></table>
                         <div class="ss-colstrip" data-insert-col="end">Suelta un campo: nueva columna</div></div>
                       <p class="ss-hint">Vista de ${sample.length} de ${employees.length} empleados. La hoja completa se ve al imprimir.</p>
                     </div>
@@ -768,8 +916,17 @@
                 ? '<button type="button" class="ss-btn sm" id="ssSaveCellAsVariable" data-act="vars-from-cell">Guardar cálculo como variable</button>'
                 : '';
 
-        const chipStripHTML = (zone, cell) => `<div class="ss-field">Chips de la celda
-            <div class="ss-cell chipview" data-zone="${zone}" style="min-height:40px;border:1.5px dashed var(--border-strong);border-radius:8px;padding:6px;outline:0">${cell.chips.map((c, i) => chipHTML(c, zone, i)).join('') || '<span class="ss-hint">Suelta o toca chips para agregarlos</span>'}</div></div>`;
+        const chipStripHTML = (zone, cell) => {
+            const isNum = cell.mode === 'number';
+            const info = isNum && cell.chips.length ? FB.analyzeChips(cell.chips, cellAnalysisOpts(zone)) : null;
+            const diagHtml = info
+                ? (info.errors.length === 0
+                    ? `<div class="ss-puz-diag ok" id="ssCellPuzzleDiag"><span>✓ Piezas encajadas · Fórmula válida.</span><span class="ss-num" style="font-size:10.5px;opacity:.9">${esc(cell.chips.map(chipLabel).join(' '))}</span></div>`
+                    : `<div class="ss-puz-diag err" id="ssCellPuzzleDiag"><span>✕ ${esc(info.errors[0])}</span><span style="font-size:10.5px;opacity:.9">Toca /!\\ o la ranura punteada para reparar.</span></div>`)
+                : '';
+            return `<div class="ss-field">Chips de la celda
+            <div class="ss-cell chipview ss-puz-strip${isNum ? ' ss-puz-scope' : ''}" data-zone="${zone}" style="min-height:44px;border:1.5px dashed var(--border-strong);border-radius:10px;padding:8px;outline:0">${renderCellChipsHTML(zone, cell, false) || '<span class="ss-hint">Suelta o toca chips para agregarlos</span>'}</div>${diagHtml}</div>`;
+        };
 
         const cellProps = (cell, isTitle) => {
             let html = '';
@@ -846,6 +1003,7 @@
             }
         };
         const renderInspector = () => {
+            studioMotion.stopAll();
             renderInspectorBody();
             mountCardDimCounters();
             foldSections($('#ssInspector'));
@@ -1282,8 +1440,39 @@
             touch('all');
         };
 
+        const flashMoved = (selector) => {
+            requestAnimationFrame(() => {
+                const nodes = rootEl.querySelectorAll(selector);
+                nodes.forEach((n) => {
+                    n.classList.remove('is-just-moved');
+                    void n.offsetWidth;
+                    n.classList.add('is-just-moved');
+                });
+            });
+        };
+        const moveCardColumn = (from, to) => {
+            const t = tpl();
+            if (from < 0 || from >= t.columns.length || to < 0 || to >= t.columns.length || from === to) return from;
+            commit();
+            const [w] = t.columns.splice(from, 1);
+            t.columns.splice(to, 0, w);
+            t.rows.forEach((row) => {
+                if (Array.isArray(row.cells) && from < row.cells.length) {
+                    const [cell] = row.cells.splice(from, 1);
+                    row.cells.splice(to, 0, cell);
+                }
+            });
+            if (state.sel && state.sel.zone.startsWith('A:')) {
+                const r = zoneIndex(state.sel.zone, 1);
+                select(`A:${r}:${to}`);
+            }
+            touch(EDIT);
+            flashMoved(`.ss-rcol[data-cardcol="${to}"]`);
+            return to;
+        };
+
         const actions = {
-            sheet: (v) => { state.sheet = v; state.store.sheet = v; state.sel = null; state.pop = null; touch(); },
+            sheet: (v) => { if (state.varsOpen) closeVariablesDialog(); state.sheet = v; state.store.sheet = v; state.sel = null; state.pop = null; touch(); },
             'vars-from-cell': () => {
                 const cell = selCell();
                 if (!cell || !cell.chips.length || cell.chips.some(c => !['field', 'number', 'op', 'paren'].includes(c.kind)))
@@ -1308,10 +1497,13 @@
             'vars-edit': (id) => { state.variableEdit = id; state.variableDeleteConfirm = null; renderVariablesDialog(); },
             'vars-save': () => saveVariable(),
             'vars-delete': (id) => {
-                if (state.variableDeleteConfirm !== id) { state.variableDeleteConfirm = id; return renderVariablesDialog(); }
+                if (state.variableDeleteConfirm !== id) { state.variableDeleteConfirm = id; renderPalette(); return; }
                 const key = 'custom:' + id;
-                if (JSON.stringify(state.store.templates).includes('"key":"' + key + '"'))
+                if (JSON.stringify(state.store.templates).includes('"key":"' + key + '"')) {
+                    state.variableDeleteConfirm = null;
+                    renderPalette();
                     return variableError('La variable aparece en una plantilla. Quítala de la plantilla antes de eliminarla.');
+                }
                 try {
                     const defs = state.store.variables.filter(v => v.id !== id);
                     CV.validateDefinitions(defs, SF.createFieldSet({ records: employees, getNetAmount: opts.getNetAmount }));
@@ -1324,7 +1516,7 @@
             close: () => api.close(),
             undo: () => doUndo(-1),
             redo: () => doUndo(1),
-            'print-step': () => { state.printing = true; state.pop = null; touch(); },
+            'print-step': () => { if (state.varsOpen) closeVariablesDialog(); state.printing = true; state.pop = null; touch(); },
             'print-back': () => { state.printing = false; touch(); },
             'quick-chip': (v) => {
                 if (!state.sel || !state.sel.zone) return toast('Primero haz clic en una celda');
@@ -1356,18 +1548,20 @@
             'pick-none': () => { state.printOpts.ids = []; touch('print'); },
             emp: (v) => { const n = employees.length; state.preview = (state.preview + +v + n) % n; renderPalette(); touch('canvas layer'); },
             'add-row': () => { commit(); const t = tpl(); t.rows.push({ cells: t.columns.map((_, i) => (i === t.columns.length - 1 && i > 0 ? cN([]) : cT([]))) }); select(`A:${t.rows.length - 1}:0`); touch(EDIT); },
-            'row-move': (v) => { const [r, d] = pair(v); commit(); const j = moveIn(tpl().rows, r, d); select(`A:${j}:0`); state.pop = { type: 'row', v: j }; touch(EDIT); },
+            'row-move': (v) => { const [r, d] = pair(v); commit(); const j = moveIn(tpl().rows, r, d); select(`A:${j}:0`); state.pop = state.pop?.type === 'row' ? { type: 'row', v: j } : null; touch(EDIT); flashMoved(`.ss-erow[data-row="${j}"]`); },
             'row-dup': (v) => { const r = +v; commit(); tpl().rows.splice(r + 1, 0, clone(tpl().rows[r])); state.pop = null; touch(EDIT); },
             'row-del': (v) => { const r = +v; commit(); tpl().rows.splice(r, 1); state.sel = null; state.pop = null; touch(EDIT); toast('Fila eliminada', true); },
             'row-empty': (v) => { const [r, mode] = pair(v); commit(); const row = tpl().rows[r]; if (mode === 'show') delete row.whenEmpty; else row.whenEmpty = mode; touch(EDIT); },
             'row-line': (v) => { const r = +v; commit(); const row = tpl().rows[r]; if (row.lineAbove) delete row.lineAbove; else row.lineAbove = true; touch(EDIT); },
-            'col-move': (v) => { commit(); const j = moveIn(tpl().columns, zoneIndex(state.sel.zone, 2), +v); select(`B:col:${j}`); touch(EDIT); },
+            'cardcol-move': (v) => { const [i, d] = pair(v); moveCardColumn(i, i + d); },
+            'col-move': (v) => { commit(); const j = moveIn(tpl().columns, zoneIndex(state.sel.zone, 2), +v); select(`B:col:${j}`); touch(EDIT); flashMoved(`[data-colidx="${j}"]`); },
+            'col-move-idx': (v) => { const [i, d] = pair(v); commit(); const j = moveIn(tpl().columns, i, d); select(`B:col:${j}`); touch(EDIT); flashMoved(`[data-colidx="${j}"]`); },
             'col-del': () => {
                 if (tpl().columns.length <= 1) return toast('La tabla debe conservar al menos una columna');
                 commit(); tpl().columns.splice(zoneIndex(state.sel.zone, 2), 1); state.sel = null; touch(EDIT); toast('Columna eliminada', true);
             },
             'add-title': () => { commit(); tpl().title.push(cT([], { size: 10 })); select(`B:title:${tpl().title.length - 1}`); touch(EDIT); },
-            'title-move': (v) => { const [i, d] = pair(v); commit(); const j = moveIn(tpl().title, i, d); select(`B:title:${j}`); state.pop = { type: 'title', v: j }; touch(EDIT); },
+            'title-move': (v) => { const [i, d] = pair(v); commit(); const j = moveIn(tpl().title, i, d); select(`B:title:${j}`); state.pop = state.pop?.type === 'title' ? { type: 'title', v: j } : null; touch(EDIT); flashMoved(`.ss-tline[data-title-row="${j}"]`); },
             'title-del': (v) => { commit(); tpl().title.splice(+v, 1); state.sel = null; state.pop = null; touch(EDIT); toast('Línea eliminada', true); },
             'chip-move': (v) => { commit(); state.sel.ci = moveIn(selCell().chips, state.sel.ci, +v); touch(EDIT); },
             'chip-del': () => { commit(); const [gone] = selCell().chips.splice(state.sel.ci, 1); state.sel.ci = null; state.pop = null; touch(EDIT); toast(`Se quitó “${chipLabel(gone)}”`, true); },
@@ -1442,11 +1636,109 @@
         const readInput = (el) => (el.type === 'checkbox' ? el.checked : el.dataset.type === 'number' ? (el.value === '' ? NaN : parseFloat(el.value)) : el.value);
         const setTrash = (on) => rootEl.classList.toggle('trashing', on);
         const isTyping = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
-        const clearOver = () => rootEl.querySelectorAll('.over').forEach((x) => x.classList.remove('over'));
+        const clearCellDropMarker = () => {
+            rootEl.querySelectorAll('#ssCellDropMarker').forEach((m) => m.remove());
+            rootEl.querySelectorAll('.ss-cell.is-drag-over').forEach((c) => c.classList.remove('is-drag-over'));
+        };
+        const clearOver = () => {
+            rootEl.querySelectorAll('.over,.drop-before,.drop-after,.col-drop-left,.col-drop-right').forEach((x) => {
+                x.classList.remove('over', 'drop-before', 'drop-after', 'col-drop-left', 'col-drop-right');
+            });
+            clearCellDropMarker();
+        };
+        const clearDraggingVisuals = () => {
+            rootEl.querySelectorAll('.ss-chip.dragging,.is-dragging-row,.col-dragging').forEach((x) => {
+                x.classList.remove('dragging', 'is-dragging-row', 'col-dragging');
+            });
+        };
+        const cellInsertionSlot = (cellEl, clientX, clientY) => {
+            const tokens = Array.from(cellEl.querySelectorAll(':scope > [data-ci]'));
+            for (let i = 0; i < tokens.length; i++) {
+                const rect = tokens[i].getBoundingClientRect();
+                if (clientY < rect.top || (clientY <= rect.bottom && clientX <= rect.left + rect.width / 2 + 1)) return i;
+            }
+            return tokens.length;
+        };
+        const showCellDropMarker = (cellEl, zone, slot, piece, fromIdx) => {
+            const existing = cellEl.querySelector('#ssCellDropMarker');
+            if (existing && existing.dataset.slot === String(slot)) return;
+            clearCellDropMarker();
+            cellEl.classList.add('is-drag-over');
+            const cell = cellOf(zone);
+            const { fits } = cell && cell.mode === 'number'
+                ? FB.checkDropCompatibility(cell.chips, slot, piece, { fromIdx, ...cellAnalysisOpts(zone) })
+                : { fits: true };
+            const guide = document.createElement('span');
+            guide.id = 'ssCellDropMarker';
+            guide.className = 'ss-puz-drop-slot ' + (fits ? 'is-fit' : 'is-clash');
+            guide.setAttribute('aria-hidden', 'true');
+            guide.dataset.badge = fits ? 'encaja ✓' : 'choque !';
+            guide.dataset.slot = String(slot);
+            const tokens = cellEl.querySelectorAll(':scope > [data-ci]');
+            cellEl.insertBefore(guide, tokens[slot] || null);
+        };
 
-        /** Destino de una soltura según el elemento bajo el ratón. */
-        const dropTarget = (el) => {
+        /** Destino de una soltura según el elemento bajo el ratón y el tipo de arrastre. */
+        const dropTarget = (el, clientX, clientY, src) => {
             if (!el || !el.closest) return null;
+            // Reordenación directa de filas en Tarjeta: detecta mitad superior/inferior sobre cualquier fila completa
+            if (src === 'row') {
+                const rowEl = el.closest('.ss-erow[data-row]');
+                if (rowEl) {
+                    const r = +rowEl.dataset.row;
+                    const rect = rowEl.getBoundingClientRect();
+                    const after = typeof clientY === 'number' && clientY > rect.top + rect.height / 2;
+                    return { kind: 'row', el: rowEl, at: after ? r + 1 : r, side: after ? 'after' : 'before' };
+                }
+                const ins = el.closest('[data-insert]');
+                if (ins) return { kind: 'row', el: ins, at: ins.dataset.insert === 'end' ? tpl().rows.length : +ins.dataset.insert, side: 'line' };
+                const card = el.closest('#ssCardEdit');
+                if (card) return { kind: 'row', el: card.querySelector(`[data-insert="${tpl().rows.length}"]`), at: tpl().rows.length, side: 'line' };
+                return null;
+            }
+            // Reordenación de líneas del encabezado en Hoja de firmas
+            if (src === 'titlemove') {
+                const tl = el.closest('.ss-tline[data-title-row]');
+                if (tl) {
+                    const i = +tl.dataset.titleRow;
+                    const rect = tl.getBoundingClientRect();
+                    const after = typeof clientY === 'number' && clientY > rect.top + rect.height / 2;
+                    return { kind: 'titlemove', el: tl, at: after ? i + 1 : i, side: after ? 'after' : 'before' };
+                }
+                return null;
+            }
+            // Reordenación de columnas en Tarjeta (regla superior o cualquier celda de esa columna)
+            if (src === 'cardcol') {
+                const rcol = el.closest('[data-cardcol]');
+                if (rcol) {
+                    const i = +rcol.dataset.cardcol;
+                    const rect = rcol.getBoundingClientRect();
+                    const after = typeof clientX === 'number' && clientX > rect.left + rect.width / 2;
+                    return { kind: 'cardcol', el: rcol, colIdx: i, at: after ? i + 1 : i, side: after ? 'right' : 'left' };
+                }
+                const cellEl = el.closest('[data-zone^="A:"]');
+                if (cellEl) {
+                    const i = zoneIndex(cellEl.dataset.zone, 2);
+                    const rulerCol = rootEl.querySelector(`.ss-rcol[data-cardcol="${i}"]`);
+                    const rect = cellEl.getBoundingClientRect();
+                    const after = typeof clientX === 'number' && clientX > rect.left + rect.width / 2;
+                    return { kind: 'cardcol', el: rulerCol || cellEl, colIdx: i, at: after ? i + 1 : i, side: after ? 'right' : 'left' };
+                }
+                return null;
+            }
+            // Reordenación de columnas en Hoja de firmas: funciona sobre <th> Y sobre cualquier <td> de la columna
+            if (src === 'colmove') {
+                const colEl = el.closest('[data-colidx]');
+                if (colEl) {
+                    const i = +colEl.dataset.colidx;
+                    const rect = colEl.getBoundingClientRect();
+                    const after = typeof clientX === 'number' && clientX > rect.left + rect.width / 2;
+                    return { kind: 'col', el: colEl, colIdx: i, at: after ? i + 1 : i, side: after ? 'right' : 'left' };
+                }
+                const strip = el.closest('[data-insert-col]');
+                if (strip) return { kind: 'col', el: strip, colIdx: tpl().columns.length - 1, at: tpl().columns.length, side: 'right' };
+                return null;
+            }
             const zone = el.closest('[data-zone]');
             if (zone) return { kind: 'cell', el: zone, zone: zone.dataset.zone };
             const ins = el.closest('[data-insert]');
@@ -1465,9 +1757,116 @@
         const bindEvents = () => {
             if (bound) return;
             bound = true;
+            let suppressReorderClickUntil = 0;
             rootEl.addEventListener('click', (e) => {
+                if (Date.now() < suppressReorderClickUntil) { e.preventDefault(); e.stopPropagation(); return; }
                 const t = e.target;
                 if (t.classList && t.classList.contains('ss-scrim')) return actions['close-drawer']();
+                // Controles Poka-Yoke dentro de celdas del lienzo e inspector (fuera del modal de Variables)
+                if (!t.closest('#ssVarsDialog')) {
+                    const insOp = t.closest('[data-ins-op][data-puz-zone]');
+                    if (insOp) {
+                        e.stopPropagation();
+                        const [idxStr, rawOp] = insOp.dataset.insOp.split('|');
+                        const zone = parsePuzZone(insOp.dataset.puzZone);
+                        const cell = cellOf(zone);
+                        if (cell) {
+                            studioMotion.commitOpMorph(insOp.closest('.ss-clash-morph'), rawOp, () => {
+                                commit();
+                                cell.chips.splice(Number(idxStr), 0, O(rawOp));
+                                select(zone);
+                                state.pop = null;
+                                touch(EDIT);
+                            });
+                        }
+                        return;
+                    }
+                    const fixRm = t.closest('[data-fix-rm][data-puz-zone]');
+                    if (fixRm) {
+                        e.stopPropagation();
+                        const zone = parsePuzZone(fixRm.dataset.puzZone);
+                        const cell = cellOf(zone);
+                        if (cell) {
+                            commit();
+                            cell.chips.splice(Number(fixRm.dataset.fixRm), 1);
+                            select(zone);
+                            state.pop = null;
+                            touch(EDIT);
+                        }
+                        return;
+                    }
+                    const fixEmpty = t.closest('[data-fix-empty][data-puz-zone]');
+                    if (fixEmpty) {
+                        e.stopPropagation();
+                        const zone = parsePuzZone(fixEmpty.dataset.puzZone);
+                        const cell = cellOf(zone);
+                        if (cell) {
+                            commit();
+                            cell.chips.splice(Math.max(0, Number(fixEmpty.dataset.fixEmpty) - 1), 2);
+                            select(zone);
+                            state.pop = null;
+                            touch(EDIT);
+                        }
+                        return;
+                    }
+                    const clashBtn = t.closest('[data-clash][data-puz-zone]');
+                    if (clashBtn) {
+                        e.stopPropagation();
+                        studioMotion.toggleClash(clashBtn.closest('.ss-clash-morph'));
+                        return;
+                    }
+                    const closeParen = t.closest('[data-close-paren][data-puz-zone]');
+                    if (closeParen) {
+                        e.stopPropagation();
+                        const zone = parsePuzZone(closeParen.dataset.puzZone);
+                        insertChip(zone, { kind: 'paren', paren: ')' }, null);
+                        state.pop = null;
+                        return touch(EDIT);
+                    }
+                    const slotToggle = t.closest('[data-slot-toggle][data-puz-zone]');
+                    if (slotToggle) {
+                        e.stopPropagation();
+                        const pos = slotToggle.dataset.slotToggle === 'start' ? 'start' : 'end';
+                        studioMotion.toggleSlot(pos, slotToggle.dataset.puzZone);
+                        return;
+                    }
+                    const slotNav = t.closest('[data-slot-nav][data-puz-zone]');
+                    if (slotNav) {
+                        e.stopPropagation();
+                        studioMotion.rollWheel(studioMotion.getSlotOffset() + (slotNav.dataset.slotNav === 'down' ? 1 : -1));
+                        return;
+                    }
+                    const slotGo = t.closest('[data-slot-search-go][data-puz-zone]');
+                    if (slotGo) {
+                        e.stopPropagation();
+                        const first = studioMotion.currentItems()[0];
+                        if (first && studioMotion.getSlotQuery().trim()) {
+                            const pos = studioMotion.getSlotPos();
+                            const pz = studioMotion.getSlotZone();
+                            studioMotion.clearSlotQuery();
+                            insertSlotPickedChip(pz, pos, first);
+                        } else {
+                            studioMotion.activeSlotWrap()?.querySelector('[data-slot-search]')?.focus();
+                        }
+                        return;
+                    }
+                    const slotPick = t.closest('[data-slot-pick][data-puz-zone]');
+                    if (slotPick) {
+                        e.stopPropagation();
+                        const picked = studioMotion.currentItems()[Number(slotPick.dataset.slotPick)];
+                        if (picked) {
+                            const pos = studioMotion.getSlotPos();
+                            const pz = studioMotion.getSlotZone();
+                            studioMotion.clearSlotQuery();
+                            studioMotion.setSlotOpen(false);
+                            setTimeout(() => insertSlotPickedChip(pz, pos, picked), window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 120);
+                        }
+                        return;
+                    }
+                    if (t.closest('.ss-slot-menu')) { e.stopPropagation(); return; }
+                    if (studioMotion.isClashOpen() && !t.closest('.ss-clash-morph')) studioMotion.setOpenClashKey('');
+                    if (studioMotion.isSlotOpen() && !t.closest('.ss-slot-wrap')) studioMotion.setSlotOpen(false);
+                }
                 const inPop = t.closest('#ssPop');
                 const opener = t.closest('[data-pop]');
                 if (opener) {
@@ -1497,6 +1896,15 @@
                 const pi = t.closest('[data-pi]');
                 if (pi) {
                     const item = palette[+pi.dataset.pi];
+                    if (state.varsOpen && formulaBuilder && typeof formulaBuilder.insertExternalChip === 'function') {
+                        const res = formulaBuilder.insertExternalChip(item.chip);
+                        if (!res.ok) {
+                            toast(res.reason === 'not-formula'
+                                ? 'Cambia Tipo a «Fórmula» para agregar variables a esta fórmula'
+                                : 'Solo campos numéricos, variables propias y operadores se pueden usar en fórmulas');
+                        }
+                        return;
+                    }
                     if (!state.sel || !state.sel.zone) {
                         if (state.sheet === 'A') { smartInsert('row', endRowIndex(), item.chip); return touch(EDIT + ' palette'); }
                         return toast('Primero haz clic en una celda o columna');
@@ -1515,6 +1923,141 @@
                 if (state.pop) { state.pop = null; renderLayer(); }
                 if (t.closest('#ssCanvas') && !t.closest('.ss-paper') && state.sel) { state.sel = null; touch('canvas insp'); }
             });
+            // Rueda del ratón y arrastre táctil vertical en el selector flotante de ranuras
+            rootEl.addEventListener('wheel', (e) => {
+                if (e.target.closest && e.target.closest('#ssVarsDialog')) return;
+                if (!studioMotion.isSlotOpen() || !e.target.closest?.('.ss-slot-menu')) return;
+                e.preventDefault();
+                studioMotion.rollWheel(studioMotion.getSlotOffset() + (e.deltaY > 0 ? 1 : -1));
+            }, { passive: false });
+            let slotWheelDrag = null;
+            rootEl.addEventListener('pointerdown', (e) => {
+                if (e.target.closest && e.target.closest('#ssVarsDialog')) return;
+                if (studioMotion.isSlotOpen() && e.target.closest?.('.ss-slot-wheel')) {
+                    slotWheelDrag = { y: e.clientY, acc: 0 };
+                    return;
+                }
+            });
+            rootEl.addEventListener('pointermove', (e) => {
+                if (!slotWheelDrag) return;
+                const dy = slotWheelDrag.y - e.clientY;
+                slotWheelDrag.y = e.clientY;
+                slotWheelDrag.acc += dy;
+                const steps = slotWheelDrag.acc > 0 ? Math.floor(slotWheelDrag.acc / 26) : Math.ceil(slotWheelDrag.acc / 26);
+                if (steps) {
+                    slotWheelDrag.acc -= steps * 26;
+                    studioMotion.rollWheel(studioMotion.getSlotOffset() + steps);
+                }
+            });
+            const endSlotWheelDrag = () => { slotWheelDrag = null; };
+            rootEl.addEventListener('pointerup', endSlotWheelDrag);
+            rootEl.addEventListener('pointercancel', endSlotWheelDrag);
+
+            // Reordenamiento fluido con Pointer Events (ghost flotante + guía viva) para filas, títulos y columnas en ambos previews
+            rootEl.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+                const t = e.target;
+                if (!t || !t.closest) return;
+                if (t.closest('#ssVarsDialog,[data-resize],button,input,select,textarea')) return;
+                const rowH = t.closest('[data-rowdrag]');
+                const titleH = t.closest('[data-titledrag]');
+                const cardColH = t.closest('[data-cardcol]');
+                const colH = t.closest('[data-coldrag]');
+                if (!rowH && !titleH && !cardColH && !colH) return;
+                const src = rowH ? 'row' : titleH ? 'titlemove' : cardColH ? 'cardcol' : 'colmove';
+                const idx = rowH ? +rowH.dataset.rowdrag : titleH ? +titleH.dataset.titledrag : cardColH ? +cardColH.dataset.cardcol : +colH.dataset.coldrag;
+                const label = rowH ? `Fila ${idx + 1}` : titleH ? `Encabezado ${idx + 1}` : cardColH ? `Columna ${idx + 1}` : (colH.querySelector('.ss-th-lbl')?.textContent?.trim() || `Columna ${idx + 1}`);
+                const startX = e.clientX;
+                const startY = e.clientY;
+                let active = false;
+                let ghost = null;
+                let lastTarget = null;
+
+                const onMove = (ev) => {
+                    if (!active) {
+                        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+                        active = true;
+                        state.pop = null; renderLayer();
+                        document.body.classList.add('ss-reordering');
+                        if (src === 'row') rowH.closest('.ss-erow')?.classList.add('is-dragging-row');
+                        else if (src === 'titlemove') titleH.closest('.ss-tline')?.classList.add('is-dragging-row');
+                        else if (src === 'cardcol') cardColH.classList.add('col-dragging');
+                        else if (src === 'colmove') rootEl.querySelectorAll(`table.ss-sig [data-colidx="${idx}"]`).forEach((x) => x.classList.add('col-dragging'));
+                        ghost = document.createElement('div');
+                        ghost.className = 'ss-reorder-ghost';
+                        ghost.textContent = `⋮⋮ ${label}`;
+                        document.body.appendChild(ghost);
+                    }
+                    if (ghost) {
+                        ghost.style.left = `${ev.clientX + 14}px`;
+                        ghost.style.top = `${ev.clientY - 12}px`;
+                    }
+                    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+                    const target = dropTarget(under, ev.clientX, ev.clientY, src);
+                    lastTarget = target;
+                    clearOver();
+                    if (target && target.el) {
+                        if (src === 'row' || src === 'titlemove') {
+                            if (target.side === 'before') target.el.classList.add('drop-before');
+                            else if (target.side === 'after') target.el.classList.add('drop-after');
+                            else target.el.classList.add('over');
+                        } else if (src === 'colmove') {
+                            const edgeCls = target.side === 'right' ? 'col-drop-right' : 'col-drop-left';
+                            rootEl.querySelectorAll(`table.ss-sig [data-colidx="${target.colIdx}"]`).forEach((x) => x.classList.add(edgeCls));
+                        } else if (src === 'cardcol') {
+                            target.el.classList.add(target.side === 'right' ? 'col-drop-right' : 'col-drop-left');
+                        }
+                    }
+                };
+                const onUp = () => {
+                    document.removeEventListener('pointermove', onMove);
+                    document.removeEventListener('pointerup', onUp);
+                    document.removeEventListener('pointercancel', onUp);
+                    if (!active) return;
+                    if (ghost) ghost.remove();
+                    document.body.classList.remove('ss-reordering');
+                    clearOver(); clearDraggingVisuals();
+                    suppressReorderClickUntil = Date.now() + 200;
+                    const target = lastTarget;
+                    if (!target) return;
+                    const tplCur = tpl();
+                    if (src === 'row' && target.kind === 'row') {
+                        const at = target.at > idx ? target.at - 1 : target.at;
+                        if (at === idx) return;
+                        commit();
+                        const [row] = tplCur.rows.splice(idx, 1);
+                        tplCur.rows.splice(at, 0, row);
+                        select(`A:${at}:0`);
+                        touch(EDIT);
+                        flashMoved(`.ss-erow[data-row="${at}"]`);
+                    } else if (src === 'titlemove' && target.kind === 'titlemove') {
+                        const at = target.at > idx ? target.at - 1 : target.at;
+                        if (at === idx) return;
+                        commit();
+                        const [line] = tplCur.title.splice(idx, 1);
+                        tplCur.title.splice(at, 0, line);
+                        select(`B:title:${at}`);
+                        touch(EDIT);
+                        flashMoved(`.ss-tline[data-title-row="${at}"]`);
+                    } else if (src === 'cardcol' && target.kind === 'cardcol') {
+                        const at = target.at > idx ? target.at - 1 : target.at;
+                        moveCardColumn(idx, at);
+                    } else if (src === 'colmove' && target.kind === 'col') {
+                        const at = target.at > idx ? target.at - 1 : target.at;
+                        if (at === idx) return;
+                        commit();
+                        const [col] = tplCur.columns.splice(idx, 1);
+                        tplCur.columns.splice(at, 0, col);
+                        select(`B:col:${at}`);
+                        touch(EDIT);
+                        flashMoved(`[data-colidx="${at}"]`);
+                    }
+                };
+                document.addEventListener('pointermove', onMove);
+                document.addEventListener('pointerup', onUp);
+                document.addEventListener('pointercancel', onUp);
+            });
+
             // Asas de la vista previa: ancho de columnas y tamaño de la tarjeta.
             rootEl.addEventListener('pointerdown', (e) => {
                 const h = e.target.closest && e.target.closest('[data-resize]');
@@ -1585,14 +2128,52 @@
             // En el documento: al redibujar, el foco puede quedar fuera del editor.
             document.addEventListener('keydown', (e) => {
                 if (rootEl.hidden) return;
+                if (e.target.matches && e.target.matches('[data-slot-search][data-puz-zone]') && !e.target.closest('#ssVarsDialog')) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const first = studioMotion.currentItems()[0];
+                        if (first) {
+                            const pos = studioMotion.getSlotPos();
+                            const pz = studioMotion.getSlotZone();
+                            studioMotion.clearSlotQuery();
+                            studioMotion.setSlotOpen(false);
+                            insertSlotPickedChip(pz, pos, first);
+                        }
+                    } else if (e.key === 'ArrowDown') { e.preventDefault(); studioMotion.rollWheel(studioMotion.getSlotOffset() + 1); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); studioMotion.rollWheel(studioMotion.getSlotOffset() - 1); }
+                    else if (e.key === 'Escape') { e.preventDefault(); studioMotion.setSlotOpen(false); }
+                    return;
+                }
                 const typing = isTyping(e.target);
                 if ((e.ctrlKey || e.metaKey) && !typing && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); return doUndo(e.shiftKey ? 1 : -1); }
                 if ((e.ctrlKey || e.metaKey) && !typing && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); return doUndo(1); }
                 if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && selChip()) { e.preventDefault(); return actions['chip-del'](); }
+                // Atajos rápidos Alt+Flechas para mover fila o columna seleccionada sin usar el ratón
+                if (!typing && e.altKey && state.sel && state.sel.zone && !state.varsOpen && !state.printing) {
+                    const z = state.sel.zone;
+                    if (z.startsWith('A:')) {
+                        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            return actions['row-move'](`${zoneIndex(z, 1)}:${e.key === 'ArrowUp' ? -1 : 1}`);
+                        }
+                        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            return actions['cardcol-move'](`${zoneIndex(z, 2)}:${e.key === 'ArrowLeft' ? -1 : 1}`);
+                        }
+                    } else if (z.startsWith('B:col:') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                        e.preventDefault();
+                        return actions['col-move'](e.key === 'ArrowLeft' ? '-1' : '1');
+                    } else if (z.startsWith('B:title:') && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                        e.preventDefault();
+                        return actions['title-move'](`${zoneIndex(z, 2)}:${e.key === 'ArrowUp' ? -1 : 1}`);
+                    }
+                }
                 if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-pi],[data-ci],[data-zone],[data-fold]')) { e.preventDefault(); e.target.click(); }
                 if (e.key === 'Escape') {
                     e.preventDefault();
                     if ($('#ssVarsDialog')) return closeVariablesDialog();
+                    if (studioMotion.isClashOpen()) return studioMotion.setOpenClashKey('');
+                    if (studioMotion.isSlotOpen()) return studioMotion.setSlotOpen(false);
                     if (state.drawer) actions['close-drawer']();
                     else if (state.pop) { state.pop = null; renderLayer(); }
                     else if (state.printing) actions['print-back']();
@@ -1601,6 +2182,10 @@
             });
             rootEl.addEventListener('input', (e) => {
                 const el = e.target;
+                if (el.matches && el.matches('[data-slot-search][data-puz-zone]') && !el.closest('#ssVarsDialog')) {
+                    studioMotion.setSlotQuery(el.value);
+                    return;
+                }
                 if (!el.dataset || !el.dataset.bind || el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') return;
                 const v = readInput(el);
                 if (el.dataset.bind === 'chip.value' && el.dataset.type === 'number' && !Number.isFinite(v)) return;
@@ -1655,15 +2240,33 @@
             // Arrastrar y soltar con el ratón
             rootEl.addEventListener('dragstart', (e) => {
                 const t = e.target;
-                if (rz) { e.preventDefault(); return; }
+                if (rz || (t.closest && t.closest('[data-resize]'))) { e.preventDefault(); return; }
+                if (state.varsOpen && t.closest && t.closest('#ssPalette')) return;
                 const pi = t.closest && t.closest('[data-pi]');
                 const ci = t.closest && t.closest('[data-ci]');
                 const rowH = t.closest && t.closest('[data-rowdrag]');
+                const titleH = t.closest && t.closest('[data-titledrag]');
+                const cardColH = t.closest && t.closest('[data-cardcol]');
                 const colH = t.closest && t.closest('[data-coldrag]');
                 if (pi) drag = { src: 'palette', pi: +pi.dataset.pi };
                 else if (ci) { drag = { src: 'cell', zone: ci.dataset.czone, ci: +ci.dataset.ci }; ci.classList.add('dragging'); }
-                else if (rowH) drag = { src: 'row', r: +rowH.dataset.rowdrag };
-                else if (colH) drag = { src: 'colmove', i: +colH.dataset.coldrag };
+                else if (rowH) {
+                    drag = { src: 'row', r: +rowH.dataset.rowdrag };
+                    rowH.closest('.ss-erow')?.classList.add('is-dragging-row');
+                }
+                else if (titleH) {
+                    drag = { src: 'titlemove', i: +titleH.dataset.titledrag };
+                    titleH.closest('.ss-tline')?.classList.add('is-dragging-row');
+                }
+                else if (cardColH) {
+                    drag = { src: 'cardcol', i: +cardColH.dataset.cardcol };
+                    cardColH.classList.add('col-dragging');
+                }
+                else if (colH) {
+                    const idx = +colH.dataset.coldrag;
+                    drag = { src: 'colmove', i: idx };
+                    rootEl.querySelectorAll(`table.ss-sig [data-colidx="${idx}"]`).forEach((x) => x.classList.add('col-dragging'));
+                }
                 else return;
                 state.pop = null; renderLayer();
                 e.dataTransfer.effectAllowed = 'copyMove';
@@ -1671,17 +2274,56 @@
             });
             rootEl.addEventListener('dragover', (e) => {
                 if (!drag) return;
-                const target = dropTarget(e.target);
-                clearOver();
+                const target = dropTarget(e.target, e.clientX, e.clientY, drag.src);
                 const okFor = {
-                    palette: ['cell', 'row', 'col', 'title'], cell: ['cell'], row: ['row'], colmove: ['col']
+                    palette: ['cell', 'row', 'col', 'title'],
+                    cell: ['cell'],
+                    row: ['row'],
+                    titlemove: ['titlemove'],
+                    cardcol: ['cardcol'],
+                    colmove: ['col']
                 }[drag.src];
                 if (target && okFor.includes(target.kind) && target.el) {
                     e.preventDefault();
-                    target.el.classList.add('over');
+                    e.dataTransfer.dropEffect = drag.src === 'palette' ? 'copy' : 'move';
                     setTrash(false);
+                    if (drag.src === 'row' || drag.src === 'titlemove') {
+                        clearOver();
+                        if (target.side === 'before') target.el.classList.add('drop-before');
+                        else if (target.side === 'after') target.el.classList.add('drop-after');
+                        else target.el.classList.add('over');
+                        return;
+                    }
+                    if (drag.src === 'colmove') {
+                        clearOver();
+                        const edgeCls = target.side === 'right' ? 'col-drop-right' : 'col-drop-left';
+                        rootEl.querySelectorAll(`table.ss-sig [data-colidx="${target.colIdx}"]`).forEach((x) => x.classList.add(edgeCls));
+                        return;
+                    }
+                    if (drag.src === 'cardcol') {
+                        clearOver();
+                        target.el.classList.add(target.side === 'right' ? 'col-drop-right' : 'col-drop-left');
+                        return;
+                    }
+                    rootEl.querySelectorAll('.over').forEach((x) => { if (x !== target.el) x.classList.remove('over'); });
+                    target.el.classList.add('over');
+                    if (target.kind === 'cell' && target.el.classList.contains('chipview')) {
+                        const slot = cellInsertionSlot(target.el, e.clientX, e.clientY);
+                        drag.slot = slot;
+                        drag.dropZone = target.zone;
+                        const piece = drag.src === 'palette' ? palette[drag.pi]?.chip : cellOf(drag.zone)?.chips[drag.ci];
+                        const fromIdx = drag.src === 'cell' && drag.zone === target.zone ? drag.ci : -1;
+                        showCellDropMarker(target.el, target.zone, slot, piece, fromIdx);
+                    } else {
+                        drag.slot = null;
+                        drag.dropZone = null;
+                        clearCellDropMarker();
+                    }
                     return;
                 }
+                clearOver();
+                drag.slot = null;
+                drag.dropZone = null;
                 // Un chip sacado de una celda y soltado fuera de todas se elimina.
                 if (drag.src === 'cell') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setTrash(true); }
                 else setTrash(false);
@@ -1689,17 +2331,18 @@
             rootEl.addEventListener('drop', (e) => {
                 if (!drag) return;
                 e.preventDefault();
-                const target = dropTarget(e.target);
                 const d = drag;
+                const target = dropTarget(e.target, e.clientX, e.clientY, d.src);
                 drag = null;
-                setTrash(false); clearOver();
+                setTrash(false); clearOver(); clearDraggingVisuals();
                 const t = tpl();
                 if (d.src === 'palette') {
                     const chip = palette[d.pi].chip;
                     if (!target) return;
                     if (target.kind === 'cell') {
                         const over = e.target.closest('[data-ci]');
-                        insertChip(target.zone, chip, over ? +over.dataset.ci : null);
+                        const at = d.dropZone === target.zone && d.slot != null ? d.slot : (over ? +over.dataset.ci : null);
+                        insertChip(target.zone, chip, at);
                     } else smartInsert(target.kind, target.at, chip);
                     return touch(EDIT + ' palette');
                 }
@@ -1713,7 +2356,7 @@
                     }
                     commit();
                     const over = e.target.closest('[data-ci]');
-                    let at = over ? +over.dataset.ci : null;
+                    let at = d.dropZone === target.zone && d.slot != null ? d.slot : (over ? +over.dataset.ci : null);
                     const [chip] = cellOf(d.zone).chips.splice(d.ci, 1);
                     if (d.zone === target.zone && at != null && d.ci < at) at -= 1;
                     const cell = cellOf(target.zone);
@@ -1723,25 +2366,46 @@
                     return touch(EDIT);
                 }
                 if (d.src === 'row' && target && target.kind === 'row') {
+                    const at = target.at > d.r ? target.at - 1 : target.at;
+                    if (at === d.r) return;
                     commit();
                     const [row] = t.rows.splice(d.r, 1);
-                    const at = target.at > d.r ? target.at - 1 : target.at;
                     t.rows.splice(at, 0, row);
                     select(`A:${at}:0`);
-                    return touch(EDIT);
+                    touch(EDIT);
+                    flashMoved(`.ss-erow[data-row="${at}"]`);
+                    return;
+                }
+                if (d.src === 'titlemove' && target && target.kind === 'titlemove') {
+                    const at = target.at > d.i ? target.at - 1 : target.at;
+                    if (at === d.i) return;
+                    commit();
+                    const [line] = t.title.splice(d.i, 1);
+                    t.title.splice(at, 0, line);
+                    select(`B:title:${at}`);
+                    touch(EDIT);
+                    flashMoved(`.ss-tline[data-title-row="${at}"]`);
+                    return;
+                }
+                if (d.src === 'cardcol' && target && target.kind === 'cardcol') {
+                    const at = target.at > d.i ? target.at - 1 : target.at;
+                    moveCardColumn(d.i, at);
+                    return;
                 }
                 if (d.src === 'colmove' && target && target.kind === 'col') {
+                    const at = target.at > d.i ? target.at - 1 : target.at;
+                    if (at === d.i) return;
                     commit();
                     const [col] = t.columns.splice(d.i, 1);
-                    const at = target.at > d.i ? target.at - 1 : target.at;
                     t.columns.splice(at, 0, col);
                     select(`B:col:${at}`);
-                    return touch(EDIT);
+                    touch(EDIT);
+                    flashMoved(`[data-colidx="${at}"]`);
+                    return;
                 }
             });
             rootEl.addEventListener('dragend', () => {
-                drag = null; setTrash(false); clearOver();
-                rootEl.querySelectorAll('.ss-chip.dragging').forEach((x) => x.classList.remove('dragging'));
+                drag = null; setTrash(false); clearOver(); clearDraggingVisuals();
             });
             let scrollRaf = 0;
             rootEl.addEventListener('scroll', () => {
@@ -1772,6 +2436,10 @@
                 if (first) first.focus();
             },
             close: () => {
+                studioMotion.stopAll();
+                if (formulaBuilder && typeof formulaBuilder.destroy === 'function') formulaBuilder.destroy();
+                formulaBuilder = null;
+                state.varsOpen = false;
                 rootEl.hidden = true;
                 document.body.style.overflow = '';
                 state.drawer = null; state.pop = null; state.printing = false;

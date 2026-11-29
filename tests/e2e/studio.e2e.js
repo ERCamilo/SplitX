@@ -35,6 +35,52 @@ describe('envelope card editor', () => {
         } finally { await close(); }
     });
 
+    test('Poka-Yoke semantic puzzle repairs clashes and completes open slots directly in SheetStudio cells', async () => {
+        const { page, store, errors, close } = await openStudio(2);
+        try {
+            // 1. Select numeric cell (Bruto) and drop a second value next to it -> clash /!\ appears in inspector
+            await page.locator('#ssCardEdit [data-zone="A:1:1"]').click();
+            await page.locator('#ssPalette [data-pi]', { hasText: 'Bonificaciones' }).first().click();
+            const diagErr = page.locator('#ssInspector #ssCellPuzzleDiag.err');
+            assert.equal(await diagErr.isVisible(), true);
+            const clashTrigger = page.locator('#ssInspector [data-clash="1"][data-puz-zone="insp|A:1:1"]');
+            assert.equal(await clashTrigger.isVisible(), true);
+
+            // 2. Click /!\ to open vertical connector menu and click '+' to repair in 1 click
+            await clashTrigger.click();
+            await page.locator('#ssInspector [data-ins-op="1|+"][data-puz-zone="insp|A:1:1"]').click();
+            await page.waitForFunction(() => {
+                const d = document.querySelector('#ssInspector #ssCellPuzzleDiag');
+                return d && d.classList.contains('ok');
+            });
+            assert.deepEqual(
+                cards(await store()).rows[1].cells[1].chips.map((c) => c.kind),
+                ['field', 'op', 'field']
+            );
+
+            // 3. Append trailing operator -> open slot "espera valor…" opens rolling wheel & inserts typed number
+            await page.click('.ss-quick [data-act="quick-chip"][data-v="0"]');
+            const openSlot = page.locator('#ssInspector [data-slot-toggle="end"][data-puz-zone="insp|A:1:1"]').first();
+            assert.equal(await openSlot.isVisible(), true);
+            await openSlot.click();
+            const searchInp = page.locator('#ssInspector [data-slot-search][data-puz-zone="insp|A:1:1"]');
+            await searchInp.fill('5%');
+            await searchInp.press('Enter');
+            assert.deepEqual(
+                cards(await store()).rows[1].cells[1].chips.slice(-2),
+                [{ kind: 'op', op: '+' }, { kind: 'number', value: 5, percent: true }]
+            );
+
+            // 4. Toggle live palette values button updates aria-pressed cleanly
+            const toggleBtn = page.locator('#ssPalette [data-act="toggle-pal-vals"]');
+            assert.equal(await toggleBtn.getAttribute('aria-pressed'), 'true');
+            await toggleBtn.click();
+            assert.equal(await toggleBtn.getAttribute('aria-pressed'), 'false');
+
+            assert.deepEqual(errors, []);
+        } finally { await close(); }
+    });
+
     test('a starter template plus "Ajustar al tamaño" fits a small card', async () => {
         const { page, store, close } = await openStudio(6);
         try {

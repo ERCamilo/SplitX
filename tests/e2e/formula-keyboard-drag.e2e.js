@@ -18,9 +18,10 @@ describe('direct typing, selection and guided drag in formula chips',()=>{
         try{
             const original=await payroll(page);
             await openFormula(page);
-            const palette=page.locator('#ssVarBuilderPalette');
-            await palette.locator('[data-chip-op="("]').click();
-            await palette.locator('[data-chip-key="dailyRate"]').click();
+            const leftPal=page.locator('#ssPalette');
+            const opPal=page.locator('#ssVarBuilderPalette');
+            await opPal.locator('[data-chip-op="("]').click();
+            await leftPal.locator('[data-chip-key="dailyRate"]').first().click();
             const input=page.locator('#ssVarInlineInput');
             await input.focus();
             await page.keyboard.type('-');
@@ -69,10 +70,11 @@ describe('direct typing, selection and guided drag in formula chips',()=>{
         const {page,close,errors}=await openStudio(2);
         try{
             await openFormula(page);
-            const palette=page.locator('#ssVarBuilderPalette');
-            await palette.locator('[data-chip-key="gross"]').click();
-            await palette.locator('[data-chip-op="+"]').click();
-            await palette.locator('[data-chip-key="dailyRate"]').click();
+            const leftPal=page.locator('#ssPalette');
+            const opPal=page.locator('#ssVarBuilderPalette');
+            await leftPal.locator('[data-chip-key="gross"]').first().click();
+            await opPal.locator('[data-chip-op="+"]').click();
+            await leftPal.locator('[data-chip-key="dailyRate"]').first().click();
             await page.locator('[data-formula-token="1"]').click();
             const x=page.locator('#ssVarFormulaCanvas [data-remove-token="1"]');
             assert.equal(await x.isVisible(),true);
@@ -92,10 +94,11 @@ describe('direct typing, selection and guided drag in formula chips',()=>{
         const {page,close,errors}=await openStudio(1);
         try{
             await openFormula(page);
-            const palette=page.locator('#ssVarBuilderPalette');
-            await palette.locator('[data-chip-key="gross"]').click();
-            await palette.locator('[data-chip-op="+"]').click();
-            await palette.locator('[data-chip-key="dailyRate"]').click();
+            const leftPal=page.locator('#ssPalette');
+            const opPal=page.locator('#ssVarBuilderPalette');
+            await leftPal.locator('[data-chip-key="gross"]').first().click();
+            await opPal.locator('[data-chip-op="+"]').click();
+            await leftPal.locator('[data-chip-key="dailyRate"]').first().click();
             const tail=page.locator('#ssVarFormulaCanvas [data-formula-token="2"]');
             const head=page.locator('#ssVarFormulaCanvas [data-formula-token="0"]');
             const tailBox=await tail.boundingBox(),headBox=await head.boundingBox();
@@ -116,10 +119,11 @@ describe('direct typing, selection and guided drag in formula chips',()=>{
         const {page,close,errors}=await openStudio(1);
         try{
             await openFormula(page);
-            const palette=page.locator('#ssVarBuilderPalette');
-            await palette.locator('[data-chip-key="gross"]').click();
-            await palette.locator('[data-chip-op="+"]').click();
-            const source=palette.locator('[data-chip-key="dailyRate"]');
+            const leftPal=page.locator('#ssPalette');
+            const opPal=page.locator('#ssVarBuilderPalette');
+            await leftPal.locator('[data-chip-key="gross"]').first().click();
+            await opPal.locator('[data-chip-op="+"]').click();
+            const source=leftPal.locator('[data-chip-key="dailyRate"]').first();
             const target=page.locator('#ssVarFormulaCanvas [data-formula-token="1"]');
             const a=await source.boundingBox(),b=await target.boundingBox();
             await source.dragTo(target,{sourcePosition:{x:a.width/2,y:a.height/2},targetPosition:{x:2,y:b.height/2}});

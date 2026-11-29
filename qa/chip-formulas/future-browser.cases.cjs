@@ -34,8 +34,9 @@ test('C02: visual editor is the default, displaying human names rather than inte
         await editFormula(page);
         await assertVisible(page,'#ssVarModeVisual','selección de modo visual por defecto');
         await assertVisible(page,'#ssVarFormulaCanvas','lienzo de fórmula creado con los chips existentes');
-        await assertVisible(page,'#ssVarBuilderPalette [data-chip-key="gross"]','chip de Sueldo bruto reutilizado en el modal');
-        assert.match(await page.locator('#ssVarBuilderPalette [data-chip-key="gross"]').textContent(),/bruto/i);
+        await assertVisible(page,'#ssPalette [data-chip-key="gross"]','chip de Sueldo bruto en la columna izquierda regular');
+        assert.match(await page.locator('#ssPalette [data-chip-key="gross"]').first().textContent(),/bruto/i);
+        assert.equal(await page.locator('#ssVarBuilderPalette [data-chip-key]').count(),0,'sin lista duplicada de variables dentro del panel');
         assert.equal(await page.locator('#ssVarFormula').isVisible(),false,'los identificadores se ocultan en modo visual');
     }finally{await close();}
 });
@@ -45,9 +46,9 @@ test('C06: dragging imported field and operator builds an ordered visual express
     try{
         await editFormula(page);
         await assertVisible(page,'#ssVarFormulaCanvas','zona de soltar');
-        const palette=page.locator('#ssVarBuilderPalette'),canvas=page.locator('#ssVarFormulaCanvas');
-        await palette.locator('[data-chip-key="gross"]').dragTo(canvas);
-        await palette.locator('[data-chip-op="*"]').dragTo(canvas);
+        const leftPal=page.locator('#ssPalette'),opPal=page.locator('#ssVarBuilderPalette'),canvas=page.locator('#ssVarFormulaCanvas');
+        await leftPal.locator('[data-chip-key="gross"]').first().dragTo(canvas);
+        await opPal.locator('[data-chip-op="*"]').dragTo(canvas);
         await page.fill('#ssVarNumberValue','5');
         await page.check('#ssVarNumberPercent');
         await page.click('#ssVarInsertNumber');
@@ -65,9 +66,9 @@ test('C06/C12: reorder or remove a chip via pointer and keyboard, not by rewriti
     try{
         await editFormula(page);
         await assertVisible(page,'#ssVarFormulaCanvas','zona visual');
-        const palette=page.locator('#ssVarBuilderPalette'),canvas=page.locator('#ssVarFormulaCanvas');
-        await palette.locator('[data-chip-key="gross"]').click();
-        await palette.locator('[data-chip-op="+"]').click();
+        const leftPal=page.locator('#ssPalette'),opPal=page.locator('#ssVarBuilderPalette'),canvas=page.locator('#ssVarFormulaCanvas');
+        await leftPal.locator('[data-chip-key="gross"]').first().click();
+        await opPal.locator('[data-chip-op="+"]').click();
         await page.fill('#ssVarNumberValue','10');
         await page.click('#ssVarInsertNumber');
         assert.equal(await canvas.locator('[data-formula-token]').count(),3);
@@ -197,7 +198,7 @@ test('C07: on mobile, tapping chips builds a formula without drag-and-drop',asyn
         await page.selectOption('#ssVarKind','formula');
         await page.click('#ssVarModeText');
         await assertVisible(page,'#ssVarFormulaCanvas','constructor táctil de fórmulas');
-        await page.locator('#ssVarBuilderPalette [data-chip-key="gross"]').tap();
+        await page.locator('#ssPalette [data-chip-key="gross"]').first().tap();
         await page.locator('#ssVarBuilderPalette [data-chip-op="+"]').tap();
         await page.fill('#ssVarNumberValue','100');
         await page.locator('#ssVarInsertNumber').tap();
@@ -231,9 +232,9 @@ test('C16: same calculated variable can appear on card and signature sheet witho
         const before=await payroll(page);
         await editFormula(page);
         await assertVisible(page,'#ssVarFormulaCanvas','constructor visual para campo reutilizable');
-        const palette=page.locator('#ssVarBuilderPalette');
-        await palette.locator('[data-chip-key="gross"]').click();
-        await palette.locator('[data-chip-op="*"]').click();
+        const leftPal=page.locator('#ssPalette'),opPal=page.locator('#ssVarBuilderPalette');
+        await leftPal.locator('[data-chip-key="gross"]').first().click();
+        await opPal.locator('[data-chip-op="*"]').click();
         await page.fill('#ssVarNumberValue','5');
         await page.check('#ssVarNumberPercent');
         await page.click('#ssVarInsertNumber');
