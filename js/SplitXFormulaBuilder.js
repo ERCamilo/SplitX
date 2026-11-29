@@ -1065,7 +1065,8 @@
         }
         palette.addEventListener('dragstart', dragStart);
         canvas.addEventListener('dragstart', dragStart);
-        canvas.addEventListener('dragover', e => {
+        /** @param {DragEvent} e */
+        const handleDragHover = e => {
             if (!dragged) return;
             e.preventDefault();
             if (e.dataTransfer) e.dataTransfer.dropEffect = dragged.src === 'palette' ? 'copy' : 'move';
@@ -1077,7 +1078,9 @@
                 const nextMarker = /** @type {HTMLElement | null} */ (canvas.querySelector('#ssVarDropMarker'));
                 if (nextMarker) nextMarker.dataset.slot = String(slot);
             }
-        });
+        };
+        canvas.addEventListener('dragenter', handleDragHover);
+        canvas.addEventListener('dragover', handleDragHover);
         canvas.addEventListener('drop', e => {
             if (!dragged) return;
             e.preventDefault(); e.stopPropagation();

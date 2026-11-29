@@ -379,10 +379,10 @@ html.dark #ssVarBuilder {
 #ssVarFormulaCanvas .ss-puz-piece.is-bad {
   filter: drop-shadow(0 0 0 #e11d48) drop-shadow(0 0 6px rgba(225, 29, 72, 0.6));
 }
-#ssVarFormulaCanvas .ss-puz-piece.is-new { animation: ssPuzPop 180ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-#ssVarFormulaCanvas .ss-puz-piece.is-dropped { animation: ssPuzSettle 210ms cubic-bezier(.22, 1, .36, 1); }
-@keyframes ssPuzPop { from { transform: translateX(6px) scale(.93); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes ssPuzSettle { 0% { transform: scale(1.09); } 100% { transform: scale(1); } }
+#ssVarFormulaCanvas .ss-puz-piece.is-new { animation: ssPuzPop 110ms ease-out; }
+#ssVarFormulaCanvas .ss-puz-piece.is-dropped { animation: ssPuzSettle 190ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes ssPuzPop { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes ssPuzSettle { 0% { transform: scale(1.07); } 100% { transform: scale(1); } }
 
 /* Valor ◀ ▶ */
 #ssVarFormulaCanvas .ss-puz-piece.k-field,
@@ -821,6 +821,8 @@ html.dark #ssVarBuilder {
   padding: 0;
   background: none;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-drag: element;
 }
 #ssVarBuilderPalette .ss-puz-pal-piece {
   position: relative;
