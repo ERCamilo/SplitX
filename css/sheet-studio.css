@@ -338,9 +338,11 @@ html.dark #ssVarBuilder {
   background: var(--puz-accent-soft);
 }
 
-/* Piezas del rompecabezas (geometría semántica) */
+/* Piezas del rompecabezas (geometría semántica en ::before para hit-testing sólido 100%) */
 #ssVarFormulaCanvas .ss-puz-piece {
   position: relative;
+  z-index: 1;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -349,12 +351,20 @@ html.dark #ssVarBuilder {
   font-size: 12px;
   font-weight: 700;
   color: #fff;
+  background: transparent;
   border: 0;
   border-radius: 0;
   cursor: grab;
   user-select: none;
   filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.18));
   transition: transform 140ms cubic-bezier(.22, 1, .36, 1), margin 200ms cubic-bezier(.22, 1, .36, 1), filter 140ms ease;
+}
+#ssVarFormulaCanvas .ss-puz-piece::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
 }
 #ssVarFormulaCanvas .ss-puz-piece:hover {
   transform: translateY(-1.5px);
@@ -378,38 +388,52 @@ html.dark #ssVarBuilder {
 #ssVarFormulaCanvas .ss-puz-piece.k-field,
 #ssVarFormulaCanvas .ss-puz-piece.k-number {
   padding: 0 16px;
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-field::before,
+#ssVarFormulaCanvas .ss-puz-piece.k-number::before {
   clip-path: polygon(8px 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0% 50%);
 }
-#ssVarFormulaCanvas .ss-puz-piece.k-field { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
-#ssVarFormulaCanvas .ss-puz-piece.k-field.is-custom { background: linear-gradient(135deg, #059669, #047857); }
-#ssVarFormulaCanvas .ss-puz-piece.k-number { background: linear-gradient(135deg, #d97706, #b45309); }
+#ssVarFormulaCanvas .ss-puz-piece.k-field::before { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+#ssVarFormulaCanvas .ss-puz-piece.k-field.is-custom::before { background: linear-gradient(135deg, #059669, #047857); }
+#ssVarFormulaCanvas .ss-puz-piece.k-number::before { background: linear-gradient(135deg, #d97706, #b45309); }
 
-/* Operador binario ▷ op ◁ (neutro de alto contraste) */
+/* Operador binario ▷ op ◁ (neutro de alto contraste, z-index superior para drop limpio) */
 #ssVarFormulaCanvas .ss-puz-piece.k-op {
+  z-index: 2;
   min-width: 44px;
   padding: 0 16px;
-  background: var(--puz-op-bg);
   color: var(--puz-op-fg);
   font-size: 14px;
   font-weight: 800;
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-op::before {
+  background: var(--puz-op-bg);
   clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%, 8px 50%);
 }
 #ssVarFormulaCanvas .ss-puz-piece.k-op.is-unary {
   padding: 0 15px 0 11px;
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-op.is-unary::before {
   border-radius: 7px 0 0 7px;
   clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%);
 }
 #ssVarFormulaCanvas .ss-puz-piece.k-lparen {
+  z-index: 2;
   padding: 0 14px 0 11px;
-  background: linear-gradient(135deg, #475569, #334155);
   color: #fff;
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-lparen::before {
+  background: linear-gradient(135deg, #475569, #334155);
   border-radius: 7px 0 0 7px;
   clip-path: polygon(0% 0%, 100% 0%, calc(100% - 8px) 50%, 100% 100%, 0% 100%);
 }
 #ssVarFormulaCanvas .ss-puz-piece.k-rparen {
+  z-index: 2;
   padding: 0 14px;
-  background: linear-gradient(135deg, #475569, #334155);
   color: #fff;
+}
+#ssVarFormulaCanvas .ss-puz-piece.k-rparen::before {
+  background: linear-gradient(135deg, #475569, #334155);
   clip-path: polygon(0% 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 0% 100%, 8px 50%);
 }
 #ssVarFormulaCanvas .ss-puz-piece.fit-left { margin-left: -8px; }
@@ -841,6 +865,44 @@ html.dark #ssVarBuilder {
 }
 .ss-puz-diag.ok { background: var(--puz-emerald-soft); color: var(--puz-emerald-fg); border: 1px solid rgba(5, 150, 105, 0.25); }
 .ss-puz-diag.err { background: var(--puz-rose-soft); color: var(--puz-rose-fg); border: 1px solid rgba(225, 29, 72, 0.25); }
+
+/* Lenguaje visual de rompecabezas también en la paleta principal (#ssPalette) y el inspector de celdas (#ssInspector) */
+#ssPalette .ss-chip.k-field,
+#ssPalette .ss-chip.k-bonus,
+#ssPalette .ss-chip.k-deduction,
+#ssPalette .ss-chip.k-loan,
+#ssPalette .ss-chip.k-number,
+#ssInspector .ss-chips .ss-chip.k-field,
+#ssInspector .ss-chips .ss-chip.k-bonus,
+#ssInspector .ss-chips .ss-chip.k-deduction,
+#ssInspector .ss-chips .ss-chip.k-loan,
+#ssInspector .ss-chips .ss-chip.k-number {
+  border: 0;
+  border-radius: 0;
+  padding: 5px 13px;
+  clip-path: polygon(7px 0%, calc(100% - 7px) 0%, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0% 50%);
+}
+#ssPalette .ss-chip.k-op,
+#ssInspector .ss-chips .ss-chip.k-op,
+#ssInspector .ss-quick .ss-chip.k-op {
+  border: 0;
+  border-radius: 0;
+  padding: 5px 13px;
+  background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
+  color: #0f172a;
+  font-weight: 800;
+  clip-path: polygon(0% 0%, 100% 0%, calc(100% - 6px) 50%, 100% 100%, 0% 100%, 6px 50%);
+}
+html.dark #ssPalette .ss-chip.k-op,
+html.dark #ssInspector .ss-chips .ss-chip.k-op,
+html.dark #ssInspector .ss-quick .ss-chip.k-op {
+  background: linear-gradient(180deg, #475569, #334155);
+  color: #f8fafc;
+}
+#ssPalette .ss-chip.k-text,
+#ssInspector .ss-chips .ss-chip.k-text {
+  border-radius: 999px;
+}
 
 @media (prefers-reduced-motion:reduce) {
   .ss *, .ss *::before, .ss *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
