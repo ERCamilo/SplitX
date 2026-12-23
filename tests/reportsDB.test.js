@@ -218,6 +218,32 @@ describe('createReportsDB repository', () => {
         assert.equal((await db.listReports()).length, 3);
     });
 
+    test('preserves and sanitizes optional note across summary, restore, updateMeta and gzip round-trip', async () => {
+        const longNote = '  Nota\ncon   espacios  ' + 'x'.repeat(300);
+        const rec = R.createReport({
+            id: 'note-1',
+            operationName: 'Obra Sur',
+            note: longNote,
+            employees: sampleEmps(),
+            now: NOW
+        });
+        assert.equal(rec.note.length, R.MAX_NOTE_LENGTH);
+        assert.ok(rec.note.startsWith('Nota con espacios '));
+        assert.equal(R.toSummary(rec).note, rec.note);
+        assert.equal(R.restoreReportPayload(rec).note, rec.note);
+
+        const packed = await R.compressReportBytes(rec);
+        const reimported = await R.decompressReportBytes(packed.bytes);
+        assert.equal(reimported.note, rec.note);
+
+        const db = R.createReportsDB({ adapter: makeMemoryAdapter() });
+        await db.saveReport(rec);
+        const updated = await db.updateReportMeta('note-1', { note: 'Faltan 2 recibos' });
+        assert.equal(updated.note, 'Faltan 2 recibos');
+        const full = await db.getReport('note-1');
+        assert.equal(full.payload.note, 'Faltan 2 recibos');
+    });
+
     test('reports unavailable cleanly when IndexedDB is missing', async () => {
         const db = R.createReportsDB({ indexedDBRef: null });
         assert.equal(db.isAvailable(), false);

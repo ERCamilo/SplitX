@@ -27,6 +27,7 @@
     const MAX_REPORTS = 50;
     const MAX_NAME_LENGTH = 100;
     const MAX_OPERATION_LENGTH = 80;
+    const MAX_NOTE_LENGTH = 280;
     const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB de seguridad
 
     const STATUSES = Object.freeze({
@@ -65,6 +66,7 @@
      * }} ReportSummaryStats
      * @typedef {{
      *   operationName: string,
+     *   note: string,
      *   status: ReportStatus,
      *   currency: string,
      *   payrollMode: string,
@@ -77,6 +79,7 @@
      *   schemaVersion: number,
      *   name: string,
      *   operationName: string,
+     *   note: string,
      *   status: ReportStatus,
      *   createdAt: string,
      *   updatedAt: string,
@@ -113,6 +116,9 @@
 
     /** @param {unknown} raw */
     const sanitizeReportName = (raw) => cleanText(raw, MAX_NAME_LENGTH);
+
+    /** @param {unknown} raw */
+    const sanitizeNote = (raw) => cleanText(raw, MAX_NOTE_LENGTH);
 
     /** @param {unknown} raw @returns {ReportStatus} */
     const normalizeStatus = (raw) => {
@@ -290,6 +296,7 @@
      *   id?: string,
      *   name?: string,
      *   operationName?: string,
+     *   note?: string,
      *   status?: string,
      *   employees: Array<Record<string, any>>,
      *   currency?: string,
@@ -306,6 +313,7 @@
         const employees = Array.isArray(input?.employees) ? clone(input.employees) : [];
         const stats = summarizeEmployees(employees);
         const operationName = sanitizeOperationName(input?.operationName || '');
+        const note = sanitizeNote(input?.note || '');
         const status = input?.status ? normalizeStatus(input.status) : inferStatus(employees);
         const dateTag = toDateTag(now);
         const customName = sanitizeReportName(input?.name || '');
@@ -322,6 +330,7 @@
             schemaVersion: SCHEMA_VERSION,
             name,
             operationName,
+            note,
             status,
             createdAt,
             updatedAt: isoNow,
@@ -335,6 +344,7 @@
             period: stats.period,
             payload: {
                 operationName,
+                note,
                 status,
                 currency,
                 payrollMode,
@@ -355,6 +365,7 @@
         schemaVersion: Number(record.schemaVersion) || SCHEMA_VERSION,
         name: record.name,
         operationName: record.operationName || '',
+        note: sanitizeNote(record.note || ''),
         status: normalizeStatus(record.status),
         createdAt: record.createdAt,
         updatedAt: record.updatedAt || record.createdAt,
@@ -379,6 +390,7 @@
         const employees = Array.isArray(p.employees) ? clone(p.employees) : [];
         return {
             operationName: sanitizeOperationName(p.operationName ?? record?.operationName ?? ''),
+            note: sanitizeNote(p.note ?? record?.note ?? ''),
             status: normalizeStatus(p.status ?? record?.status),
             currency: cleanText(p.currency ?? record?.currency ?? 'DOP', 8).toUpperCase() || 'DOP',
             payrollMode: p.payrollMode === 'deductions' ? 'deductions' : 'normal',
@@ -431,6 +443,7 @@
             id: generateId(), // nuevo id al importar para no pisar otro reporte existente
             name: sanitizeReportName(rep.name || ''),
             operationName: sanitizeOperationName(rep.operationName || payload.operationName || ''),
+            note: sanitizeNote(rep.note || payload.note || ''),
             status: normalizeStatus(rep.status || payload.status),
             employees: payload.employees,
             currency: payload.currency || rep.currency || 'DOP',
@@ -667,7 +680,7 @@
 
         /**
          * @param {string} id
-         * @param {{ name?: string, operationName?: string, status?: string }} patch
+         * @param {{ name?: string, operationName?: string, note?: string, status?: string }} patch
          * @param {Date} [now]
          * @returns {Promise<ReportSummary>}
          */
@@ -682,17 +695,20 @@
                 throw new Error('El nombre del reporte no puede estar vacío.');
             }
             const nextOp = patch.operationName !== undefined ? sanitizeOperationName(patch.operationName) : (current.operationName || '');
+            const nextNote = patch.note !== undefined ? sanitizeNote(patch.note) : sanitizeNote(current.note || '');
             const nextStatus = patch.status !== undefined ? normalizeStatus(patch.status) : normalizeStatus(current.status);
             /** @type {ReportRecord} */
             const updated = {
                 ...current,
                 name: nextName,
                 operationName: nextOp,
+                note: nextNote,
                 status: nextStatus,
                 updatedAt: now.toISOString(),
                 payload: {
                     ...(current.payload || {}),
                     operationName: nextOp,
+                    note: nextNote,
                     status: nextStatus
                 }
             };
@@ -731,10 +747,12 @@
         MAX_REPORTS,
         MAX_NAME_LENGTH,
         MAX_OPERATION_LENGTH,
+        MAX_NOTE_LENGTH,
         STATUSES,
         STATUS_KEYS,
         sanitizeOperationName,
         sanitizeReportName,
+        sanitizeNote,
         normalizeStatus,
         getStatusMeta,
         toDateTag,

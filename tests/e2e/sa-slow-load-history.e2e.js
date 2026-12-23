@@ -85,7 +85,7 @@ describe('opening SplitX from Sistema de Asistencia', () => {
             // SA got READY in time (it would have given up otherwise).
             assert.match(await sa.textContent('#log'), /sent/);
             // The import is in the history and marked as the loaded payroll.
-            await splitx.evaluate(() => /** @type {any} */ (window).app.openHistoryModal());
+            await splitx.evaluate(() => /** @type {any} */ (window).app.openHistoryModal('history'));
             const item = splitx.locator('#historyList .history-item').first();
             assert.match(await item.textContent(), /Nómina de prueba/);
             assert.match(await item.textContent(), /Cargada/);
@@ -135,6 +135,7 @@ describe('import history', () => {
             await page.click('#postImportModal button:has-text("Manual")');
 
             await page.click('#historyBtn');
+            await page.click('#historyTabAuto');
             const items = page.locator('#historyList .history-item');
             assert.equal(await items.count(), 2);
             assert.match(await items.nth(0).textContent(), /Nómina siguiente.*Cargada/s);
@@ -148,6 +149,7 @@ describe('import history', () => {
             assert.deepEqual(names, ['Empleado 1', 'Empleado 2']);
 
             await page.click('#historyBtn');
+            await page.click('#historyTabAuto');
             assert.match(await items.nth(1).textContent(), /Cargada/);
             assert.doesNotMatch(await items.nth(0).textContent(), /Cargada/);
             assert.deepEqual(errors, []);
