@@ -42,6 +42,7 @@ const app = (() => {
         payrollMode: 'normal',
         payrollLoanFund: 0,
         operationName: '',
+        operationNote: '',
         operationStatus: 'sin_repartir',
         activeReportId: null,
         importSnapshot: null,
@@ -323,11 +324,13 @@ const app = (() => {
         const opEl = document.getElementById('reportOperationInput');
         const stEl = document.getElementById('reportStatusSelect');
         const nameEl = document.getElementById('reportNameInput');
+        const noteEl = document.getElementById('reportNoteInput');
         const defaultStatus = state.employees.length > 0
             ? SplitXReportsDB.inferStatus(state.employees)
             : SplitXReportsDB.normalizeStatus(state.operationStatus);
         if (opEl) opEl.value = state.operationName || '';
         if (stEl) stEl.value = defaultStatus;
+        if (noteEl) noteEl.value = state.operationNote || '';
         _reportNameUserEdited = false;
         if (nameEl) {
             nameEl.value = SplitXReportsDB.buildReportName({
@@ -425,6 +428,8 @@ const app = (() => {
                                     class="w-full px-2 py-1 rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100">
                                 <input type="text" maxlength="80" data-report-op-input="${escHtml(rep.id)}" value="${escHtml(rep.operationName || '')}" placeholder="Nombre de operación (opcional)" aria-label="Nuevo nombre de operación"
                                     class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200">
+                                <input type="text" maxlength="280" data-report-note-input="${escHtml(rep.id)}" value="${escHtml(rep.note || '')}" placeholder="Nota (opcional)" aria-label="Nueva nota del reporte"
+                                    class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200">
                                 <div class="flex items-center gap-1.5">
                                     <button type="button" data-report-action="save-rename" data-report-id="${escHtml(rep.id)}" class="toolbar-btn green text-[11px]">
                                         <i class="fa-solid fa-check text-xs"></i> Guardar
@@ -445,6 +450,7 @@ const app = (() => {
                         <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
                             ${escHtml(rep.dateTag)} · ${rep.paidCount} pagado(s) · ${rep.packedCount} en sobre · ${rep.pendingCount} pendiente(s)
                         </p>
+                        ${rep.note ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 break-words"><i class="fa-regular fa-note-sticky mr-1 text-slate-400"></i>${escHtml(rep.note)}</p>` : ''}
                     </div>
                     <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}">${escHtml(st.label)}</span>
                 </div>
@@ -494,7 +500,9 @@ const app = (() => {
         const opEl = document.getElementById('reportOperationInput');
         const stEl = document.getElementById('reportStatusSelect');
         const nameEl = document.getElementById('reportNameInput');
+        const noteEl = document.getElementById('reportNoteInput');
         const operationName = SplitXReportsDB.sanitizeOperationName(opEl ? opEl.value : state.operationName);
+        const note = SplitXReportsDB.sanitizeNote(noteEl ? noteEl.value : state.operationNote);
         const status = SplitXReportsDB.normalizeStatus(stEl ? stEl.value : state.operationStatus);
         const name = SplitXReportsDB.sanitizeReportName(nameEl ? nameEl.value : '');
         const record = SplitXReportsDB.createReport({
@@ -502,6 +510,7 @@ const app = (() => {
             createdAt: existingCreatedAt,
             name,
             operationName,
+            note,
             status,
             employees: state.employees,
             currency: state.currency,
@@ -512,6 +521,7 @@ const app = (() => {
         try {
             const summary = await reportsDB.saveReport(record);
             state.operationName = summary.operationName;
+            state.operationNote = summary.note;
             state.operationStatus = summary.status;
             state.activeReportId = summary.id;
             saveData();
@@ -538,16 +548,19 @@ const app = (() => {
         if (!reportsDB || !reportsDB.isAvailable()) return;
         const nameInput = document.querySelector(`[data-report-rename-input="${CSS.escape(id)}"]`);
         const opInput = document.querySelector(`[data-report-op-input="${CSS.escape(id)}"]`);
+        const noteInput = document.querySelector(`[data-report-note-input="${CSS.escape(id)}"]`);
         const nextName = SplitXReportsDB.sanitizeReportName(nameInput ? nameInput.value : '');
         const nextOp = SplitXReportsDB.sanitizeOperationName(opInput ? opInput.value : '');
+        const nextNote = SplitXReportsDB.sanitizeNote(noteInput ? noteInput.value : '');
         if (!nextName) {
             showToast('El nombre del reporte no puede estar vacío.', 'warning');
             return;
         }
         try {
-            const updated = await reportsDB.updateReportMeta(id, { name: nextName, operationName: nextOp });
+            const updated = await reportsDB.updateReportMeta(id, { name: nextName, operationName: nextOp, note: nextNote });
             if (state.activeReportId === id) {
                 state.operationName = updated.operationName;
+                state.operationNote = updated.note;
                 saveData();
                 renderActiveOperationBadge();
             }
@@ -594,6 +607,7 @@ const app = (() => {
         state.bankLimits = payload.bankLimits;
         state.payrollLoanFund = payload.payrollLoanFund;
         state.operationName = payload.operationName;
+        state.operationNote = payload.note || '';
         state.operationStatus = payload.status;
         state.activeReportId = record.id || null;
         if (CURRENCY_PRESETS[payload.currency] && state.currency !== payload.currency) {
@@ -3479,7 +3493,7 @@ const app = (() => {
             });
             repList.addEventListener('keydown', (e) => {
                 if (!_editingReportId) return;
-                if (e.key === 'Enter' && e.target.matches('[data-report-rename-input], [data-report-op-input]')) {
+                if (e.key === 'Enter' && e.target.matches('[data-report-rename-input], [data-report-op-input], [data-report-note-input]')) {
                     e.preventDefault();
                     saveRenameReport(_editingReportId);
                 } else if (e.key === 'Escape') {
