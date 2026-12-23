@@ -19,6 +19,7 @@
     "js/SplitXSheetFields.js",
     "js/DocumentStudio.js",
     "js/SplitXImportHistory.js",
+    "js/SplitXReportsDB.js",
     "js/SplitXExcelImport.js",
     "js/SplitXImport.js",
     "js/SplitXBridge.js",

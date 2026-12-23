@@ -41,6 +41,9 @@ const app = (() => {
         cardNumberMode: 'ref',        // 'ref' (SA employeeNumber si existe) | 'order' (orden estable SplitX)
         payrollMode: 'normal',
         payrollLoanFund: 0,
+        operationName: '',
+        operationStatus: 'sin_repartir',
+        activeReportId: null,
         importSnapshot: null,
         mode: 'inventory',
         theme: 'light'
@@ -226,11 +229,486 @@ const app = (() => {
         }).join('');
     };
 
-    const openHistoryModal = () => {
-        renderHistoryList();
-        document.getElementById('historyModal').classList.remove('hidden');
+    const openHistoryModal = (tab = 'reports') => {
+        switchHistoryTab(tab === 'history' ? 'history' : 'reports');
+        const modal = document.getElementById('historyModal');
+        if (modal) modal.classList.remove('hidden');
     };
     const closeHistoryModal = () => document.getElementById('historyModal').classList.add('hidden');
+
+    // --- SAVED REPORTS (IndexedDB + JSON/gzip individual) ---
+    const reportsDB = typeof SplitXReportsDB !== 'undefined' ? SplitXReportsDB.createReportsDB() : null;
+    let _activeHistoryTab = 'reports';
+    let _reportNameUserEdited = false;
+    let _reportsStatusFilter = 'all';
+    let _editingReportId = null;
+
+    const syncReportActionButtons = () => {
+        const updateBtn = document.getElementById('updateActiveReportBtn');
+        const saveBtn = document.getElementById('saveNewReportBtn');
+        const hasActive = !!state.activeReportId;
+        if (updateBtn) updateBtn.classList.toggle('hidden', !hasActive);
+        if (saveBtn) {
+            saveBtn.innerHTML = hasActive
+                ? '<i class="fa-solid fa-copy text-xs"></i> Guardar como copia'
+                : '<i class="fa-solid fa-bookmark text-xs"></i> Guardar reporte';
+        }
+    };
+
+    const syncReportsFilterBar = () => {
+        const bar = document.getElementById('reportsFilterBar');
+        if (!bar) return;
+        const buttons = bar.querySelectorAll('button[data-sx-arg]');
+        const activeCls = ['border-blue-300', 'bg-blue-50', 'text-blue-700', 'dark:border-blue-800', 'dark:bg-blue-950/60', 'dark:text-blue-300'];
+        const idleCls = ['border-slate-200', 'dark:border-slate-700', 'text-slate-600', 'dark:text-slate-300'];
+        buttons.forEach((btn) => {
+            const active = btn.dataset.sxArg === _reportsStatusFilter;
+            if (active) {
+                btn.classList.add(...activeCls);
+                btn.classList.remove(...idleCls);
+            } else {
+                btn.classList.add(...idleCls);
+                btn.classList.remove(...activeCls);
+            }
+        });
+    };
+
+    const setReportsStatusFilter = (filter) => {
+        _reportsStatusFilter = ['sin_repartir', 'listo_para_repartir', 'entregado'].includes(filter) ? filter : 'all';
+        syncReportsFilterBar();
+        renderReportsList();
+    };
+
+    const REPORT_STATUS_BADGE = {
+        sin_repartir: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+        listo_para_repartir: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+        entregado: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+    };
+
+    const renderActiveOperationBadge = () => {
+        const badge = document.getElementById('activeOperationBadge');
+        if (!badge || typeof SplitXReportsDB === 'undefined') return;
+        const opName = SplitXReportsDB.sanitizeOperationName(state.operationName || '');
+        if (!opName) {
+            badge.classList.add('hidden');
+            badge.textContent = '';
+            return;
+        }
+        const stMeta = SplitXReportsDB.getStatusMeta(state.operationStatus);
+        badge.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors max-w-[16rem] truncate cursor-pointer ${REPORT_STATUS_BADGE[stMeta.key] || REPORT_STATUS_BADGE.sin_repartir}`;
+        badge.textContent = `${opName} · ${stMeta.label}`;
+        badge.title = `Operación activa: ${opName} (${stMeta.label}). Clic para gestionar reportes.`;
+    };
+
+    const currentPayrollTotal = () => state.employees.reduce((sum, e) => sum + getEffectiveEmployeeAmount(e), 0);
+
+    const onReportFormInput = () => {
+        if (typeof SplitXReportsDB === 'undefined') return;
+        const opEl = document.getElementById('reportOperationInput');
+        const stEl = document.getElementById('reportStatusSelect');
+        const nameEl = document.getElementById('reportNameInput');
+        if (!nameEl || _reportNameUserEdited) return;
+        const opName = opEl ? opEl.value : state.operationName;
+        const status = stEl ? stEl.value : state.operationStatus;
+        nameEl.value = SplitXReportsDB.buildReportName({
+            operationName: opName,
+            total: currentPayrollTotal(),
+            dateTag: SplitXReportsDB.toDateTag(),
+            status
+        });
+    };
+
+    const prefillReportForm = () => {
+        if (typeof SplitXReportsDB === 'undefined') return;
+        const opEl = document.getElementById('reportOperationInput');
+        const stEl = document.getElementById('reportStatusSelect');
+        const nameEl = document.getElementById('reportNameInput');
+        const defaultStatus = state.employees.length > 0
+            ? SplitXReportsDB.inferStatus(state.employees)
+            : SplitXReportsDB.normalizeStatus(state.operationStatus);
+        if (opEl) opEl.value = state.operationName || '';
+        if (stEl) stEl.value = defaultStatus;
+        _reportNameUserEdited = false;
+        if (nameEl) {
+            nameEl.value = SplitXReportsDB.buildReportName({
+                operationName: state.operationName || '',
+                total: currentPayrollTotal(),
+                dateTag: SplitXReportsDB.toDateTag(),
+                status: defaultStatus
+            });
+        }
+    };
+
+    const switchHistoryTab = (tab) => {
+        _activeHistoryTab = tab === 'history' ? 'history' : 'reports';
+        const isReports = _activeHistoryTab === 'reports';
+        const tabReports = document.getElementById('historyTabReports');
+        const tabAuto = document.getElementById('historyTabAuto');
+        const panelReports = document.getElementById('reportsPanel');
+        const panelHistory = document.getElementById('historyList');
+        const sub = document.getElementById('historyModalSubtitle');
+        const activeCls = ['border-blue-600', 'text-blue-600', 'dark:text-blue-400'];
+        const idleCls = ['border-transparent', 'text-slate-500', 'dark:text-slate-400'];
+        if (tabReports && tabAuto) {
+            if (isReports) {
+                tabReports.classList.add(...activeCls); tabReports.classList.remove(...idleCls);
+                tabAuto.classList.add(...idleCls); tabAuto.classList.remove(...activeCls);
+            } else {
+                tabAuto.classList.add(...activeCls); tabAuto.classList.remove(...idleCls);
+                tabReports.classList.add(...idleCls); tabReports.classList.remove(...activeCls);
+            }
+        }
+        if (panelReports) panelReports.classList.toggle('hidden', !isReports);
+        if (panelHistory) panelHistory.classList.toggle('hidden', isReports);
+        if (sub) {
+            sub.textContent = isReports
+                ? 'Guarda reportes corregidos en IndexedDB o descárgalos en .json.gz.'
+                : 'Las últimas 10 importaciones automáticas, la más reciente arriba.';
+        }
+        if (isReports) {
+            prefillReportForm();
+            syncReportActionButtons();
+            syncReportsFilterBar();
+            renderReportsList();
+        } else {
+            renderHistoryList();
+        }
+    };
+
+    const renderReportsList = async () => {
+        const box = document.getElementById('reportsList');
+        if (!box) return;
+        if (!reportsDB || !reportsDB.isAvailable()) {
+            box.innerHTML = `<div class="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-800 dark:text-amber-200">
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i>IndexedDB no está disponible en este navegador. Usa <strong>Cargar .json.gz</strong> / descarga individual para manejar tus reportes.
+            </div>`;
+            return;
+        }
+        let list = [];
+        try {
+            list = await reportsDB.listReports();
+        } catch (err) {
+            box.innerHTML = `<div class="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300">
+                <i class="fa-solid fa-circle-exclamation mr-1"></i>${escHtml(err instanceof Error ? err.message : 'No se pudieron leer los reportes.')}
+            </div>`;
+            return;
+        }
+        if (!list.length) {
+            box.innerHTML = `<div class="text-center py-8 text-slate-400 dark:text-slate-500">
+                <i class="fa-solid fa-bookmark text-2xl mb-2"></i>
+                <p class="text-sm font-medium">Aún no hay reportes guardados.</p>
+                <p class="text-xs mt-1">Pon un nombre de operación, elige el estado y pulsa "Guardar reporte".</p>
+            </div>`;
+            return;
+        }
+        const filtered = _reportsStatusFilter === 'all'
+            ? list
+            : list.filter((r) => SplitXReportsDB.normalizeStatus(r.status) === _reportsStatusFilter);
+        if (!filtered.length) {
+            box.innerHTML = `<div class="text-center py-6 text-slate-400 dark:text-slate-500">
+                <p class="text-xs font-medium">No hay reportes con estado "${escHtml(SplitXReportsDB.getStatusMeta(_reportsStatusFilter).label)}".</p>
+            </div>`;
+            return;
+        }
+        box.innerHTML = filtered.map((rep) => {
+            const st = SplitXReportsDB.getStatusMeta(rep.status);
+            const badgeCls = REPORT_STATUS_BADGE[st.key] || REPORT_STATUS_BADGE.sin_repartir;
+            const isActive = state.activeReportId && state.activeReportId === rep.id;
+            const isEditing = _editingReportId === rep.id;
+            const compact = SplitXReportsDB.formatCompactAmount(rep.total);
+            return `<div class="rounded-xl border ${isActive ? 'border-blue-300 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-950/30' : 'border-slate-200 dark:border-slate-800'} p-3 space-y-2" data-report-id="${escHtml(rep.id)}">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        ${isEditing
+                            ? `<div class="space-y-1.5">
+                                <input type="text" maxlength="100" data-report-rename-input="${escHtml(rep.id)}" value="${escHtml(rep.name)}" aria-label="Nuevo nombre del reporte"
+                                    class="w-full px-2 py-1 rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                <input type="text" maxlength="80" data-report-op-input="${escHtml(rep.id)}" value="${escHtml(rep.operationName || '')}" placeholder="Nombre de operación (opcional)" aria-label="Nuevo nombre de operación"
+                                    class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200">
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" data-report-action="save-rename" data-report-id="${escHtml(rep.id)}" class="toolbar-btn green text-[11px]">
+                                        <i class="fa-solid fa-check text-xs"></i> Guardar
+                                    </button>
+                                    <button type="button" data-report-action="cancel-rename" data-report-id="${escHtml(rep.id)}" class="toolbar-btn text-[11px]">
+                                        Cancelar
+                                    </button>
+                                </div>
+                            </div>`
+                            : `<div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="font-semibold text-sm text-slate-800 dark:text-slate-100 leading-snug break-words">${escHtml(rep.name)}</span>
+                                ${isActive ? '<span class="text-[10px] font-bold uppercase tracking-wide text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 rounded px-1.5 py-0.5">Activa</span>' : ''}
+                            </div>`
+                        }
+                        <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                            ${rep.operationName ? `<span class="font-medium text-indigo-600 dark:text-indigo-400">${escHtml(rep.operationName)}</span> · ` : ''}<span class="font-mono font-semibold">${escHtml(fmt(rep.total))}</span> (${escHtml(compact)}) · ${rep.count} ${rep.count === 1 ? 'empleado' : 'empleados'}
+                        </p>
+                        <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                            ${escHtml(rep.dateTag)} · ${rep.paidCount} pagado(s) · ${rep.packedCount} en sobre · ${rep.pendingCount} pendiente(s)
+                        </p>
+                    </div>
+                    <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}">${escHtml(st.label)}</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                    <select data-report-status="${escHtml(rep.id)}" aria-label="Cambiar estado del reporte"
+                        class="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200">
+                        <option value="sin_repartir" ${st.key === 'sin_repartir' ? 'selected' : ''}>Sin repartir</option>
+                        <option value="listo_para_repartir" ${st.key === 'listo_para_repartir' ? 'selected' : ''}>Listo para repartir</option>
+                        <option value="entregado" ${st.key === 'entregado' ? 'selected' : ''}>Entregado</option>
+                    </select>
+                    <div class="flex items-center gap-1">
+                        <button type="button" data-report-action="load" data-report-id="${escHtml(rep.id)}" class="toolbar-btn blue" title="Cargar este reporte (conserva estados y sobres)">
+                            <i class="fa-solid fa-upload text-xs"></i> Cargar
+                        </button>
+                        <button type="button" data-report-action="rename" data-report-id="${escHtml(rep.id)}" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800" title="Renombrar reporte" aria-label="Renombrar reporte">
+                            <i class="fa-solid fa-pen text-xs"></i>
+                        </button>
+                        <button type="button" data-report-action="download" data-report-id="${escHtml(rep.id)}" class="toolbar-btn green" title="Descargar reporte en .json.gz">
+                            <i class="fa-solid fa-file-arrow-down text-xs"></i> .gz
+                        </button>
+                        <button type="button" data-report-action="delete" data-report-id="${escHtml(rep.id)}" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800" title="Eliminar reporte" aria-label="Eliminar reporte">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+    };
+
+    const saveCurrentReport = async (mode = 'new') => {
+        if (!reportsDB || !reportsDB.isAvailable()) {
+            showToast('IndexedDB no está disponible en este navegador.', 'error');
+            return;
+        }
+        if (!state.employees.length) {
+            showToast('No hay empleados en la nómina actual para guardar.', 'warning');
+            return;
+        }
+        const isUpdate = mode === 'update' && !!state.activeReportId;
+        let existingCreatedAt;
+        if (isUpdate) {
+            try {
+                const prev = await reportsDB.getReport(state.activeReportId);
+                if (prev && prev.createdAt) existingCreatedAt = prev.createdAt;
+            } catch (_) { /* noop */ }
+        }
+        const opEl = document.getElementById('reportOperationInput');
+        const stEl = document.getElementById('reportStatusSelect');
+        const nameEl = document.getElementById('reportNameInput');
+        const operationName = SplitXReportsDB.sanitizeOperationName(opEl ? opEl.value : state.operationName);
+        const status = SplitXReportsDB.normalizeStatus(stEl ? stEl.value : state.operationStatus);
+        const name = SplitXReportsDB.sanitizeReportName(nameEl ? nameEl.value : '');
+        const record = SplitXReportsDB.createReport({
+            id: isUpdate ? state.activeReportId : undefined,
+            createdAt: existingCreatedAt,
+            name,
+            operationName,
+            status,
+            employees: state.employees,
+            currency: state.currency,
+            payrollMode: state.payrollMode,
+            bankLimits: state.bankLimits,
+            payrollLoanFund: state.payrollLoanFund
+        });
+        try {
+            const summary = await reportsDB.saveReport(record);
+            state.operationName = summary.operationName;
+            state.operationStatus = summary.status;
+            state.activeReportId = summary.id;
+            saveData();
+            renderActiveOperationBadge();
+            syncReportActionButtons();
+            await renderReportsList();
+            showToast(isUpdate ? `Reporte actualizado: ${summary.name}` : `Reporte guardado: ${summary.name}`, 'success');
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'No se pudo guardar el reporte.', 'error');
+        }
+    };
+
+    const startRenameReport = async (id) => {
+        _editingReportId = id;
+        await renderReportsList();
+        const input = document.querySelector(`[data-report-rename-input="${CSS.escape(id)}"]`);
+        if (input && typeof input.focus === 'function') {
+            input.focus();
+            if (typeof input.select === 'function') input.select();
+        }
+    };
+
+    const saveRenameReport = async (id) => {
+        if (!reportsDB || !reportsDB.isAvailable()) return;
+        const nameInput = document.querySelector(`[data-report-rename-input="${CSS.escape(id)}"]`);
+        const opInput = document.querySelector(`[data-report-op-input="${CSS.escape(id)}"]`);
+        const nextName = SplitXReportsDB.sanitizeReportName(nameInput ? nameInput.value : '');
+        const nextOp = SplitXReportsDB.sanitizeOperationName(opInput ? opInput.value : '');
+        if (!nextName) {
+            showToast('El nombre del reporte no puede estar vacío.', 'warning');
+            return;
+        }
+        try {
+            const updated = await reportsDB.updateReportMeta(id, { name: nextName, operationName: nextOp });
+            if (state.activeReportId === id) {
+                state.operationName = updated.operationName;
+                saveData();
+                renderActiveOperationBadge();
+            }
+            _editingReportId = null;
+            await renderReportsList();
+            showToast('Reporte renombrado.', 'success');
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'No se pudo renombrar el reporte.', 'error');
+        }
+    };
+
+    const applyLoadedReport = async (record) => {
+        const hadCommitted = state.employees.some((e) => {
+            const st = SplitXCore.getEmployeePayoutStatus(e);
+            return st === 'packed' || st === 'paid';
+        });
+        if (state.employees.length > 0) {
+            const ok = await showCustomConfirm({
+                title: '¿Cargar reporte guardado?',
+                message: `Se reemplazará la nómina actual (${state.employees.length} colaborador(es)) por "${record.name}" (${record.count} colaborador(es), ${fmt(record.total)}).${hadCommitted ? ' Atención: los sobres armados o pagados actuales serán reemplazados por los del reporte.' : ''}`,
+                icon: 'fa-bookmark',
+                type: 'warning',
+                confirmText: 'Sí, cargar reporte',
+                cancelText: 'Cancelar'
+            });
+            if (!ok) return false;
+        }
+        const payload = SplitXReportsDB.restoreReportPayload(record);
+        clearCuadreState();
+        clearEmployeeFiltersQuiet();
+        state.employees = payload.employees.map((e) => {
+            const rawStatus = SplitXCore.getEmployeePayoutStatus(e);
+            const locked = SplitXCore.sanitizeLockedDistribution(e.lockedDistribution);
+            const payoutStatus = (rawStatus === 'packed' && (Number(e.amount) || 0) > 0 && !locked) ? 'pending' : rawStatus;
+            return {
+                ...e,
+                id: e.id !== undefined && e.id !== null ? e.id : SplitXCore.nextEmployeeId(),
+                payoutStatus,
+                paid: payoutStatus === 'paid',
+                lockedDistribution: payoutStatus === 'pending' ? null : locked
+            };
+        });
+        state.payrollMode = payload.payrollMode;
+        state.bankLimits = payload.bankLimits;
+        state.payrollLoanFund = payload.payrollLoanFund;
+        state.operationName = payload.operationName;
+        state.operationStatus = payload.status;
+        state.activeReportId = record.id || null;
+        if (CURRENCY_PRESETS[payload.currency] && state.currency !== payload.currency) {
+            await setCurrencyPreset(payload.currency, { silent: true });
+        }
+        saveData();
+        renderAll();
+        closeHistoryModal();
+        showToast(`Reporte cargado: ${record.name}`, 'success');
+        return true;
+    };
+
+    const loadSavedReport = async (id) => {
+        if (!reportsDB || !reportsDB.isAvailable()) return;
+        const record = await reportsDB.getReport(id);
+        if (!record) {
+            showToast('Ese reporte ya no está disponible.', 'error');
+            return renderReportsList();
+        }
+        await applyLoadedReport(record);
+    };
+
+    const downloadSavedReport = async (id) => {
+        if (!reportsDB || !reportsDB.isAvailable()) return;
+        const record = await reportsDB.getReport(id);
+        if (!record) {
+            showToast('Ese reporte ya no está disponible.', 'error');
+            return renderReportsList();
+        }
+        try {
+            const packed = await SplitXReportsDB.compressReportBytes(record);
+            const filename = SplitXReportsDB.buildFileName(record, packed.gzipped);
+            const blob = new Blob([packed.bytes], { type: packed.mimeType });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('hidden', '');
+            a.setAttribute('href', url);
+            a.setAttribute('download', filename);
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+            showToast(packed.gzipped ? `Descargado ${filename} (gzip).` : `Descargado ${filename} (sin gzip: navegador no compatible).`, 'success');
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'No se pudo descargar el reporte.', 'error');
+        }
+    };
+
+    const importSavedReportFile = async (input) => {
+        const file = input?.files?.[0];
+        if (!file) return;
+        try {
+            const buf = await file.arrayBuffer();
+            const record = await SplitXReportsDB.decompressReportBytes(buf);
+            if (reportsDB && reportsDB.isAvailable()) {
+                try {
+                    await reportsDB.saveReport(record);
+                } catch (saveErr) {
+                    showToast(saveErr instanceof Error ? saveErr.message : 'No se pudo guardar en IndexedDB; se cargará solo en sesión.', 'warning');
+                }
+            }
+            await renderReportsList();
+            await applyLoadedReport(record);
+        } catch (err) {
+            showCustomAlert({
+                title: 'Archivo de reporte inválido',
+                message: err instanceof Error ? err.message : 'No se pudo leer el archivo .json.gz o .json.',
+                icon: 'fa-circle-exclamation',
+                type: 'danger',
+                confirmText: 'Entendido'
+            });
+        } finally {
+            if (input) input.value = '';
+        }
+    };
+
+    const updateSavedReportStatus = async (id, status) => {
+        if (!reportsDB || !reportsDB.isAvailable()) return;
+        try {
+            const updated = await reportsDB.updateReportMeta(id, { status });
+            if (state.activeReportId === id) {
+                state.operationStatus = updated.status;
+                saveData();
+                renderActiveOperationBadge();
+            }
+            await renderReportsList();
+            showToast(`Estado actualizado: ${SplitXReportsDB.getStatusMeta(updated.status).label}`, 'success');
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'No se pudo actualizar el estado.', 'error');
+        }
+    };
+
+    const deleteSavedReport = async (id) => {
+        if (!reportsDB || !reportsDB.isAvailable()) return;
+        const record = await reportsDB.getReport(id);
+        if (!record) return renderReportsList();
+        const ok = await showCustomConfirm({
+            title: '¿Eliminar reporte guardado?',
+            message: `"${record.name}" se eliminará de IndexedDB en este navegador. La nómina actual no cambia.`,
+            icon: 'fa-trash-can',
+            type: 'warning',
+            confirmText: 'Eliminar',
+            cancelText: 'Cancelar'
+        });
+        if (!ok) return;
+        await reportsDB.deleteReport(id);
+        if (state.activeReportId === id) {
+            state.activeReportId = null;
+            saveData();
+            syncReportActionButtons();
+        }
+        if (_editingReportId === id) _editingReportId = null;
+        await renderReportsList();
+        showToast('Reporte eliminado.', 'info');
+    };
 
     const loadHistoryEntry = async (id) => {
         const entry = loadHistory().find(e => e.id === id);
@@ -1108,6 +1586,9 @@ const app = (() => {
         });
         if (ok) {
             appStorage.clearAll();
+            if (reportsDB) {
+                try { await reportsDB.clearReports(); } catch (_) { /* noop */ }
+            }
             location.reload();
         }
     };
@@ -1433,6 +1914,7 @@ const app = (() => {
         renderConfigModal();
         updateTotals(coverage, bankData, payrollSummary, ledger);
         syncUndoRedoButtons();
+        renderActiveOperationBadge();
         if (document.getElementById('appearanceLivePreviewCard')) {
             renderAppearancePreviewCard();
         }
@@ -2862,8 +3344,15 @@ const app = (() => {
                 closeImportModal: () => closeImportModal(),
                 switchImportTab: (_el, _e, tab) => switchImportTab(tab),
                 processImport: () => processImport(),
-                openHistoryModal: () => openHistoryModal(),
+                openHistoryModal: () => openHistoryModal('history'),
+                openSavedReportsModal: () => openHistoryModal('reports'),
                 closeHistoryModal: () => closeHistoryModal(),
+                switchHistoryTab: (_el, _e, tab) => switchHistoryTab(tab),
+                onReportFormInput: () => onReportFormInput(),
+                saveCurrentReport: () => saveCurrentReport('new'),
+                updateCurrentReport: () => saveCurrentReport('update'),
+                setReportsStatusFilter: (_el, _e, filter) => setReportsStatusFilter(filter),
+                importSavedReportFile: (el) => importSavedReportFile(el),
                 openExportModal: () => openExportModal(),
                 closeExportModal: () => closeExportModal(),
                 exportExcelAndClose: () => { closeExportModal(); exportToExcel(); },
@@ -2962,6 +3451,44 @@ const app = (() => {
                 else if (action === 'delete') deleteHistoryEntry(id);
             });
         }
+        const repNameInput = document.getElementById('reportNameInput');
+        if (repNameInput) {
+            repNameInput.addEventListener('input', () => { _reportNameUserEdited = true; });
+        }
+        const repList = document.getElementById('reportsList');
+        if (repList) {
+            repList.addEventListener('click', (e) => {
+                const target = e.target.closest('[data-report-action]');
+                if (!target) return;
+                const action = target.dataset.reportAction;
+                const id = target.dataset.reportId;
+                if (!id) return;
+                if (action === 'load') loadSavedReport(id);
+                else if (action === 'rename') startRenameReport(id);
+                else if (action === 'save-rename') saveRenameReport(id);
+                else if (action === 'cancel-rename') { _editingReportId = null; renderReportsList(); }
+                else if (action === 'download') downloadSavedReport(id);
+                else if (action === 'delete') deleteSavedReport(id);
+            });
+            repList.addEventListener('change', (e) => {
+                const target = e.target.closest('[data-report-status]');
+                if (!target) return;
+                const id = target.dataset.reportStatus;
+                if (!id) return;
+                updateSavedReportStatus(id, target.value);
+            });
+            repList.addEventListener('keydown', (e) => {
+                if (!_editingReportId) return;
+                if (e.key === 'Enter' && e.target.matches('[data-report-rename-input], [data-report-op-input]')) {
+                    e.preventDefault();
+                    saveRenameReport(_editingReportId);
+                } else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    _editingReportId = null;
+                    renderReportsList();
+                }
+            });
+        }
     };
 
     return {
@@ -3008,6 +3535,12 @@ const app = (() => {
         openImportModal,
         openHistoryModal,
         closeHistoryModal,
+        switchHistoryTab,
+        saveCurrentReport,
+        loadSavedReport,
+        downloadSavedReport,
+        importSavedReportFile,
+        deleteSavedReport,
         loadHistoryEntry,
         deleteHistoryEntry,
         retrySaImport,

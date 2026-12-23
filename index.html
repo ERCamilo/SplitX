@@ -28,6 +28,7 @@
     <script src="js/SplitXSync.js"></script>
     <script src="js/SplitXCuadre.js"></script>
     <script src="js/SplitXImportHistory.js"></script>
+    <script src="js/SplitXReportsDB.js"></script>
     <script src="js/CashOptimizer.js"></script>
     <script src="js/SplitXCore.js"></script>
     <script src="js/SplitXSheetFields.js"></script>
@@ -85,9 +86,9 @@
                     <button data-sx-click="openImportModal" class="toolbar-btn blue hidden lg:flex">
                         <i class="fa-solid fa-file-import text-xs"></i> Importar
                     </button>
-                    <button id="historyBtn" data-sx-click="openHistoryModal" class="toolbar-btn hidden lg:flex"
-                        title="Últimas nóminas importadas">
-                        <i class="fa-solid fa-clock-rotate-left text-xs"></i> Historial
+                    <button id="historyBtn" data-sx-click="openSavedReportsModal" class="toolbar-btn hidden lg:flex"
+                        title="Reportes guardados e historial de nóminas">
+                        <i class="fa-solid fa-bookmark text-xs"></i> Reportes
                     </button>
                     <button data-sx-click="openExportModal" class="toolbar-btn green hidden lg:flex">
                         <i class="fa-solid fa-file-export text-xs"></i> Exportar
@@ -111,10 +112,10 @@
                         class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 transition-all lg:hidden">
                         <i class="fa-solid fa-file-lines text-xs sm:text-sm"></i>
                     </button>
-                    <button data-sx-click="openHistoryModal" title="Últimas nóminas importadas"
-                        aria-label="Historial de nóminas"
+                    <button data-sx-click="openSavedReportsModal" title="Reportes guardados e historial de nóminas"
+                        aria-label="Reportes e historial de nóminas"
                         class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 transition-all lg:hidden">
-                        <i class="fa-solid fa-clock-rotate-left text-xs sm:text-sm"></i>
+                        <i class="fa-solid fa-bookmark text-xs sm:text-sm"></i>
                     </button>
                     <button data-sx-click="openExportModal" title="Exportar nómina (Excel, PDF, CSV)"
                         aria-label="Exportar nómina"
@@ -219,6 +220,10 @@
                     <span id="ledgerCountsBadge"
                         class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">0
                         pendientes</span>
+                    <button type="button" id="activeOperationBadge" data-sx-click="openSavedReportsModal"
+                        title="Ver o guardar reportes de esta operación"
+                        class="hidden px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors max-w-[16rem] truncate">
+                    </button>
                 </div>
                 <div class="flex items-center gap-2.5">
                     <div id="cashStatusText" class="text-xs text-slate-500 dark:text-slate-400 text-right">Calculando...
@@ -1072,6 +1077,9 @@
                                 data-sx-change="importFullBackup">
                         </label>
                     </div>
+                    <p class="text-[11px] text-slate-400 dark:text-slate-500 px-1">
+                        Nota: este respaldo no incluye los reportes guardados en IndexedDB; descárgalos en <span class="font-mono">.json.gz</span> desde <strong>Reportes</strong>.
+                    </p>
                     <button type="button" data-sx-click="opPurgeDocumentPii"
                         class="w-full text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700 bg-white dark:bg-slate-900 hover:bg-amber-50/50 dark:hover:bg-slate-800 transition-all flex items-center gap-3">
                         <i class="fa-solid fa-user-shield text-lg text-amber-600 dark:text-amber-400 shrink-0"></i>
@@ -1285,20 +1293,98 @@
     <div id="historyModal" role="dialog" aria-modal="true"
         class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
         <div
-            class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden anim-pop border border-slate-100 dark:border-slate-800 flex flex-col max-h-[85vh]">
-            <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+            class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden anim-pop border border-slate-100 dark:border-slate-800 flex flex-col max-h-[88vh]">
+            <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center gap-3">
                 <div>
-                    <h3 class="font-bold text-slate-800 dark:text-slate-100">Historial de nóminas</h3>
-                    <p class="text-xs text-slate-500 dark:text-slate-400">Las últimas 10 importaciones, la más reciente
-                        arriba.</p>
+                    <h3 class="font-bold text-slate-800 dark:text-slate-100">Nóminas y reportes</h3>
+                    <p id="historyModalSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Guarda reportes corregidos en este navegador o en archivo .json.gz.</p>
                 </div>
                 <button data-sx-click="closeHistoryModal"
-                    class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-all"
+                    class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-all shrink-0"
                     aria-label="Cerrar">
                     <i class="fa-solid fa-xmark text-lg"></i>
                 </button>
             </div>
-            <div id="historyList" class="p-4 space-y-2 overflow-y-auto"></div>
+            <div class="px-4 pt-2 border-b border-slate-100 dark:border-slate-800 flex gap-2">
+                <button type="button" id="historyTabReports" data-sx-click="switchHistoryTab" data-sx-arg="reports"
+                    class="px-3 py-2 text-xs font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 transition-colors">
+                    <i class="fa-solid fa-bookmark mr-1"></i>Reportes guardados
+                </button>
+                <button type="button" id="historyTabAuto" data-sx-click="switchHistoryTab" data-sx-arg="history"
+                    class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                    <i class="fa-solid fa-clock-rotate-left mr-1"></i>Historial automático
+                </button>
+            </div>
+            <div id="reportsPanel" class="p-4 space-y-3 overflow-y-auto">
+                <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-200">
+                            <i class="fa-solid fa-floppy-disk mr-1 text-blue-500"></i>Guardar nómina actual en IndexedDB
+                        </span>
+                        <label class="toolbar-btn blue cursor-pointer text-[11px]" title="Cargar un reporte individual .json.gz o .json">
+                            <i class="fa-solid fa-file-arrow-up text-xs"></i> Cargar .json.gz
+                            <input type="file" accept=".gz,.json,application/gzip,application/json" class="hidden"
+                                data-sx-change="importSavedReportFile">
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label for="reportOperationInput" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Nombre de operación (visible en SplitX)</label>
+                            <input id="reportOperationInput" type="text" maxlength="80" placeholder="Ej: Nómina Obra A"
+                                data-sx-input="onReportFormInput"
+                                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100">
+                        </div>
+                        <div>
+                            <label for="reportStatusSelect" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Estado</label>
+                            <select id="reportStatusSelect" data-sx-change="onReportFormInput"
+                                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100">
+                                <option value="sin_repartir">Sin repartir (sin sacar o incompleto)</option>
+                                <option value="listo_para_repartir">Listo para repartir (en espera / pendiente)</option>
+                                <option value="entregado">Entregado</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="reportNameInput" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Nombre del reporte (monto · fecha · estado)</label>
+                        <input id="reportNameInput" type="text" maxlength="100" placeholder="Se genera automáticamente con monto, fecha y estado"
+                            class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100">
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <p class="text-[11px] text-slate-400 dark:text-slate-500">
+                            Se guarda localmente (no es respaldo externo). Descarga <span class="font-mono">.json.gz</span> para respaldarlo.
+                        </p>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" id="updateActiveReportBtn" data-sx-click="updateCurrentReport"
+                                class="hidden toolbar-btn blue" title="Sobrescribir el reporte activo con los cambios actuales">
+                                <i class="fa-solid fa-arrows-rotate text-xs"></i> Actualizar actual
+                            </button>
+                            <button type="button" id="saveNewReportBtn" data-sx-click="saveCurrentReport" class="toolbar-btn green">
+                                <i class="fa-solid fa-bookmark text-xs"></i> Guardar reporte
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div id="reportsFilterBar" class="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filtrar reportes por estado">
+                    <button type="button" data-sx-click="setReportsStatusFilter" data-sx-arg="all"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 transition-colors">
+                        Todos
+                    </button>
+                    <button type="button" data-sx-click="setReportsStatusFilter" data-sx-arg="sin_repartir"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                        Sin repartir
+                    </button>
+                    <button type="button" data-sx-click="setReportsStatusFilter" data-sx-arg="listo_para_repartir"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                        Listo para repartir
+                    </button>
+                    <button type="button" data-sx-click="setReportsStatusFilter" data-sx-arg="entregado"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                        Entregado
+                    </button>
+                </div>
+                <div id="reportsList" class="space-y-2"></div>
+            </div>
+            <div id="historyList" class="hidden p-4 space-y-2 overflow-y-auto"></div>
         </div>
     </div>
 
